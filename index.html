@@ -279,7 +279,7 @@ $("#plist").onclick=e=>{const d=e.target.dataset;
 /* ---- waybill ---- */
 const qrImg=t=>{try{const q=qrcode(0,"M");q.addData(t);q.make();return q.createDataURL(4)}catch(e){return ""}};
 function printWB(p){
-  $("#wb").innerHTML=`<img src="${LOGO}" style="height:70px;display:block" alt="H&amp;H Haulage">${qrImg(p.waybill)?`<img src="${qrImg(p.waybill)}" style="float:right;height:90px" alt="QR">`:""}<h2 style="margin-top:8px">Courier Dept – Waybill ${esc(p.waybill)}</h2>
+  $("#wb").innerHTML=`<img src="${LOGO}" style="height:70px;display:block" alt="H&amp;H Haulage">${qrImg(TRACK_URL+"?w="+p.waybill)?`<img src="${qrImg(TRACK_URL+"?w="+p.waybill)}" style="float:right;height:90px" alt="QR">`:""}<h2 style="margin-top:8px">Courier Dept – Waybill ${esc(p.waybill)}</h2>
   <table><tr><td>Date</td><td>${new Date(p.created).toLocaleString()}</td></tr>
   <tr><td>Route</td><td>${p.origin} → ${p.dest}</td></tr>
   <tr><td>Sender</td><td>${esc(p.sName)} · ${esc(p.sPhone)}</td></tr>
@@ -361,6 +361,7 @@ $("#sgo").onclick=async()=>{
   scanTimer=setInterval(()=>{if(!v.videoWidth)return;c.width=v.videoWidth;c.height=v.videoHeight;x.drawImage(v,0,0);
     const r=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height);if(r&&r.data)onScan(r.data.trim())},300)};
 function onScan(code){
+  try{const u=new URL(code);code=(u.searchParams.get("w")||code).trim().toUpperCase()}catch(e){code=code.toUpperCase()}
   if(code===lastCode&&Date.now()-lastAt<4000)return;lastCode=code;lastAt=Date.now();
   const p=parcels.find(x=>x.waybill===code),a=$("#sa").value;
   const log=m=>{$("#slog").insertAdjacentHTML("afterbegin",`<div class="card">${m}</div>`);if(navigator.vibrate)navigator.vibrate(120)};
