@@ -79,7 +79,7 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 <div class="route"><div class="line" id="routeLine"></div></div>
 <nav id="tabs">
   <button data-t="book" class="on">Book parcel</button><button data-t="parcels">Parcels</button>
-  <button data-t="trucks">Trucks</button><button data-t="track">Track</button><button data-t="reports">Reports</button>
+  <button data-t="trucks">Trucks</button><button data-t="scan">Scan</button><button data-t="track">Track</button><button data-t="reports">Reports</button>
 </nav>
 <main>
 <section id="book" class="on">
@@ -126,7 +126,18 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
     <label>Departure date<input id="tdt" type="date" required></label>
     <div style="align-self:end"><button class="btn o">Add trip</button></div>
   </form>
+  <div id="notify"></div>
   <div id="tlist"></div>
+</section>
+
+<section id="scan">
+  <div class="card"><div class="grid">
+    <label>Action<select id="sa"><option value="Loaded">Load onto truck</option><option value="Arrived">Mark arrived</option><option value="Delivered">Mark delivered</option></select></label>
+    <label id="stw">Truck<select id="st"></select></label></div>
+    <video id="sv" playsinline muted style="width:100%;max-width:420px;margin-top:10px;border-radius:6px;background:#000"></video>
+    <div class="row" style="margin-top:8px"><button class="btn o" id="sgo" type="button">Start camera</button><button class="btn g" id="sstop" type="button">Stop</button></div>
+    <p style="color:var(--mute);font-size:13px">Point the camera at the QR code on the printed waybill. Each scan updates the parcel and the customer's tracking page.</p></div>
+  <div id="slog"></div>
 </section>
 
 <section id="track">
@@ -148,6 +159,8 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 <div id="wb"></div>
 <div id="toast" role="status"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
@@ -206,7 +219,7 @@ function start(){
   initSync();render();estimate();
 }
 $("#branch").onchange=e=>{localStorage.setItem("hh_branch",e.target.value);$("#o").value=e.target.value;estimate()};
-$("#tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;$$("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));$$("main section").forEach(s=>s.classList.toggle("on",s.id===t))};
+$("#tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;$$("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));$$("main section").forEach(s=>s.classList.toggle("on",s.id===t));if(t!=="scan")stopScan()};
 
 /* ---- charges ---- */
 function rateFor(a,b){const k=[a,b].sort((x,y)=>HUBS.indexOf(x)-HUBS.indexOf(y));
@@ -230,12 +243,14 @@ $("#bf").onsubmit=e=>{e.preventDefault();
     sName:$("#sn").value.trim(),sPhone:$("#sp").value.trim(),rName:$("#rn").value.trim(),rPhone:$("#rp").value.trim(),
     desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,charge:+$("#ch").value,pay:$("#pay").value,
     photo,status:"Received",truckId:"",history:[{s:"Received",t:now,at:o}],created:now};
+  const tr=trucks.filter(x=>x.status==="Planned"&&x.from===o&&x.to===d).sort((a,b)=>a.date.localeCompare(b.date))[0];
+  if(tr){p.truckId=tr.id;p.status="Loaded";p.history.push({s:"Loaded",t:now,at:o})}
   save("courier_parcels",p);e.target.reset();photo="";$("#prev").classList.add("hide");$("#pc").value=1;
-  $("#o").value=$("#branch").value;estimate();toast("Parcel booked: "+p.waybill);(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
+  $("#o").value=$("#branch").value;estimate();toast("Parcel booked: "+p.waybill+(tr?" · loaded on "+tr.reg:""));(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
 
 /* ---- parcel list ---- */
 function setStatus(p,s,at){p.status=s;p.history.push({s,t:new Date().toISOString(),at:at||""});save("courier_parcels",p)}
-function render(){renderRoute();renderParcels();renderTrucks();renderSum()}
+function render(){renderRoute();renderParcels();renderTrucks();renderSum();renderNotify();renderScanTrucks()}
 function renderRoute(){
   const at=h=>parcels.filter(p=>(["Received","Loaded"].includes(p.status)&&p.origin===h)||(["Arrived"].includes(p.status)&&p.dest===h)).length;
   const mv=(a,b)=>parcels.filter(p=>p.status==="In transit"&&[p.origin,p.dest].sort().join()===[a,b].sort().join()).length;
@@ -262,8 +277,9 @@ $("#plist").onclick=e=>{const d=e.target.dataset;
   if(d.ws)shareWA(parcels.find(x=>x.id===d.ws),"s")};
 
 /* ---- waybill ---- */
+const qrImg=t=>{try{const q=qrcode(0,"M");q.addData(t);q.make();return q.createDataURL(4)}catch(e){return ""}};
 function printWB(p){
-  $("#wb").innerHTML=`<img src="${LOGO}" style="height:70px;display:block" alt="H&amp;H Haulage"><h2 style="margin-top:8px">Courier Dept – Waybill ${esc(p.waybill)}</h2>
+  $("#wb").innerHTML=`<img src="${LOGO}" style="height:70px;display:block" alt="H&amp;H Haulage">${qrImg(p.waybill)?`<img src="${qrImg(p.waybill)}" style="float:right;height:90px" alt="QR">`:""}<h2 style="margin-top:8px">Courier Dept – Waybill ${esc(p.waybill)}</h2>
   <table><tr><td>Date</td><td>${new Date(p.created).toLocaleString()}</td></tr>
   <tr><td>Route</td><td>${p.origin} → ${p.dest}</td></tr>
   <tr><td>Sender</td><td>${esc(p.sName)} · ${esc(p.sPhone)}</td></tr>
@@ -317,6 +333,45 @@ $("#tlist").onclick=e=>{const d=e.target.dataset,t=trucks.find(x=>x.id===(d.ld||
   if(d.ld){parcels.filter(p=>p.status==="Received"&&p.origin===t.from&&p.dest===t.to).forEach(p=>{p.truckId=t.id;setStatus(p,"Loaded",t.from)});toast("Parcels loaded")}
   if(d.dp){const n=parcels.filter(p=>p.truckId===t.id);if(!n.length){toast("Load parcels first");return}n.forEach(p=>setStatus(p,"In transit",t.from));t.status="Departed";save("courier_trucks",t)}
   if(d.ar){parcels.filter(p=>p.truckId===t.id&&p.status==="In transit").forEach(p=>setStatus(p,"Arrived",t.to));t.status="Arrived";save("courier_trucks",t)}};
+
+/* ---- arrival notifications + delivery ---- */
+function renderNotify(){
+  const L=parcels.filter(p=>p.status==="Arrived");
+  $("#notify").innerHTML=L.length?`<div class="card"><h3>Arrived – tell receivers (${L.length})</h3>`+L.map(p=>`<div class="p" style="padding:8px 0;border-top:1px solid var(--line)"><div>${esc(p.waybill)}<br><small>${esc(p.rName)} · ${p.dest}</small></div><div class="row"><button class="btn s" data-nf="${p.id}">${p.notified?"Resend WhatsApp":"WhatsApp receiver"}</button><button class="btn s o" data-dl="${p.id}">Delivered</button></div></div>`).join("")+`</div>`:""}
+$("#notify").onclick=e=>{const d=e.target.dataset,p=parcels.find(x=>x.id===(d.nf||d.dl));if(!p)return;
+  if(d.nf){const due=p.pay==="Paid"?"":` Amount due on collection: ${fmt(p.charge)}.`;
+    const text=`H&H Haulage Courier: your parcel ${p.waybill} from ${p.origin} has arrived in ${p.dest}. Please collect it at our ${p.dest} office.${due}\nTrack: ${TRACK_URL}?w=${p.waybill}`;
+    p.notified=true;save("courier_parcels",p);window.open(`https://wa.me/${waPhone(p.rPhone)}?text=${encodeURIComponent(text)}`,"_blank")}
+  if(d.dl)setStatus(p,"Delivered",p.dest)};
+
+/* ---- scan waybill QR to update ---- */
+let stream=null,scanTimer=null,lastCode="",lastAt=0;
+function renderScanTrucks(){const sel=$("#st"),cur=sel.value,L=trucks.filter(t=>t.status==="Planned");
+  sel.innerHTML=L.length?L.map(t=>`<option value="${t.id}">${esc(t.reg)} · ${t.from} → ${t.to} · ${t.date}</option>`).join(""):`<option value="">No planned trucks</option>`;
+  if(L.some(t=>t.id===cur))sel.value=cur}
+function stopScan(){clearInterval(scanTimer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("#sv").srcObject=null}
+$("#sa").onchange=()=>$("#stw").classList.toggle("hide",$("#sa").value!=="Loaded");
+$("#sstop").onclick=stopScan;
+$("#sgo").onclick=async()=>{
+  if(typeof jsQR==="undefined"){toast("Scanner not loaded. Check your internet.");return}
+  stopScan();
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}})}catch(e){toast("Camera not allowed");return}
+  const v=$("#sv");v.srcObject=stream;await v.play();
+  const c=document.createElement("canvas"),x=c.getContext("2d",{willReadFrequently:true});
+  scanTimer=setInterval(()=>{if(!v.videoWidth)return;c.width=v.videoWidth;c.height=v.videoHeight;x.drawImage(v,0,0);
+    const r=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height);if(r&&r.data)onScan(r.data.trim())},300)};
+function onScan(code){
+  if(code===lastCode&&Date.now()-lastAt<4000)return;lastCode=code;lastAt=Date.now();
+  const p=parcels.find(x=>x.waybill===code),a=$("#sa").value;
+  const log=m=>{$("#slog").insertAdjacentHTML("afterbegin",`<div class="card">${m}</div>`);if(navigator.vibrate)navigator.vibrate(120)};
+  if(!p){log("Unknown waybill: "+esc(code));return}
+  if(p.status===a){log(esc(p.waybill)+" is already "+a);return}
+  if(a==="Loaded"){const t=trucks.find(x=>x.id===$("#st").value);
+    if(!t){toast("Choose a planned truck first");return}
+    if(p.origin!==t.from||p.dest!==t.to){log(`${esc(p.waybill)} is ${p.origin} → ${p.dest}, not this truck's route`);return}
+    p.truckId=t.id;setStatus(p,"Loaded",t.from)}
+  else setStatus(p,a,p.dest);
+  log(`✔ ${esc(p.waybill)} → ${a} (${esc(p.rName)})`)}
 
 /* ---- track ---- */
 $("#tk").oninput=()=>{const v=$("#tk").value.trim().toLowerCase(),p=v&&parcels.find(x=>x.waybill.toLowerCase()===v||x.waybill.toLowerCase().endsWith(v));

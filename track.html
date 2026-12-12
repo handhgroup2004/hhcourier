@@ -47,18 +47,18 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 let db=null;
 try{firebase.initializeApp(FIREBASE);db=firebase.firestore()}catch(e){}
 
-async function track(w){
+let unsub=null;
+function track(w){
   const r=$("#res");w=w.trim().toUpperCase();
   if(!w)return;
+  if(unsub){unsub();unsub=null}
   r.innerHTML='<div class="card msg">Looking up…</div>';
-  try{
-    if(!db||FIREBASE.apiKey.startsWith("PASTE"))throw new Error("setup");
-    const d=await db.collection("courier_track").doc(w).get();
+  const fail=()=>{r.innerHTML='<div class="card err">Tracking is not available right now. Please call the nearest H&amp;H collection point and quote your waybill number.</div>'};
+  if(!db||FIREBASE.apiKey.startsWith("PASTE")){fail();return}
+  unsub=db.collection("courier_track").doc(w).onSnapshot(d=>{
     if(!d.exists){r.innerHTML='<div class="card err">No parcel found with that waybill number. Please check it and try again.</div>';return}
     show(d.data());
-  }catch(e){
-    r.innerHTML='<div class="card err">Tracking is not available right now. Please call the nearest H&amp;H collection point and quote your waybill number.</div>';
-  }
+  },fail);
 }
 function show(p){
   const idx=STATUS.indexOf(p.status),h=p.history||[];
@@ -66,7 +66,7 @@ function show(p){
   $("#res").innerHTML=`<div class="card"><h2>${esc(p.waybill)}</h2>
    <div style="color:var(--mute)">${esc(p.origin)} → ${esc(p.dest)}</div>
    <span class="st ${p.status==="Delivered"?"done":""}">${esc(p.status)}</span>
-   <ol>${STATUS.map((s,i)=>`<li class="${i<=idx?"on":""}">${s}<small>${i<=idx?when(s):""}</small></li>`).join("")}</ol></div>`;
+   <ol>${STATUS.map((s,i)=>`<li class="${i<=idx?"on":""}">${s}<small>${i<=idx?when(s):""}</small></li>`).join("")}</ol><small class="msg">This page updates automatically.</small></div>`;
 }
 $("#f").onsubmit=e=>{e.preventDefault();const w=$("#w").value.trim();history.replaceState(null,"","?w="+encodeURIComponent(w));track(w)};
 const q=new URLSearchParams(location.search).get("w");
