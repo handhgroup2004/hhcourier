@@ -53,6 +53,7 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 #toast.on{opacity:1}
 dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340px;width:92%}dialog::backdrop{background:rgba(0,0,0,.4)}
 .big{font:700 26px 'Barlow Condensed';color:var(--teal)}
+body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.ops .ptag,body.ops #sumcard,body.ops #csv{display:none!important}
 #wb{display:none}
 @media print{body>*:not(#wb){display:none!important}#wb{display:block;padding:18px;color:#000;font-family:Barlow,Arial,sans-serif}
 #wb h1{font-size:30px}#wb table td{border:1px solid #000}}
@@ -97,7 +98,7 @@ dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340
       <label>Pieces<input id="pc" type="number" min="1" value="1" required></label>
       <label>Weight (kg)<input id="kg" type="number" min="0.1" step="0.1" required></label>
       <label>Payment<select id="pay"><option>Paid</option><option>Pay on delivery</option></select></label>
-      <label>Payment method<select id="pm"><option>Cash</option><option>Airtel Money</option><option>TNM Mpamba</option><option>Bank transfer</option></select></label>
+      <label id="pmw">Payment method<select id="pm"><option>Cash</option><option>Airtel Money</option><option>TNM Mpamba</option><option>Bank transfer</option></select></label>
       <label>Charge (MWK)<input id="ch" type="number" min="0" required></label>
     </div>
     <label style="margin-top:10px">Contents<textarea id="ds" rows="2" required></textarea></label>
@@ -157,7 +158,7 @@ dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340
 </section>
 
 <section id="reports">
-  <div class="card"><h2>Summary</h2><div id="sum"></div></div>
+  <div class="card" id="sumcard"><h2>Summary</h2><div id="sum"></div></div>
   <div class="card"><h2>Rates (MWK per kg)</h2>
     <div class="grid" id="rates"></div>
     <label style="margin-top:10px;max-width:240px">Minimum charge<input id="minch" type="number" min="0"></label>
@@ -185,6 +186,7 @@ dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340
 <script>
 /* ===== SETTINGS: edit these before publishing ===== */
 const FIREBASE = { apiKey:"AIzaSyCbH1p8KgtozTESvrFkCWtIlO_y_BqhvEk", authDomain:"hhtransport-63c7f.firebaseapp.com", projectId:"hhtransport-63c7f", appId:"1:495236583741:web:8706605cb9d74b531f7554" };
+const ADMIN_EMAILS = ["handhgroup2004@gmail.com"]; // only these logins see payments; all other staff logins do not
 const HUBS = ["Mzuzu","Lilongwe","Limbe"], CODE = {Mzuzu:"MZ",Lilongwe:"LL",Limbe:"LB"};
 const STATUS = ["Received","Loaded","In transit","Arrived","Delivered"];
 const TRACK_URL = location.origin+location.pathname.replace(/[^/]*$/,"")+"track.html"; // public tracking page (same folder)
@@ -212,7 +214,7 @@ $("#lf").onsubmit=async e=>{e.preventDefault();const err=$("#lerr");err.classLis
   try{await auth.signInWithEmailAndPassword($("#em").value.trim(),$("#pw").value);$("#pw").value=""}
   catch(ex){const c=ex.code||"";err.textContent=c==="auth/network-request-failed"?"No internet connection. Try again.":c==="auth/too-many-requests"?"Too many attempts. Wait a few minutes and try again.":"Wrong email or password.";err.classList.remove("hide")}};
 $("#out").onclick=async()=>{try{if(auth)await auth.signOut()}catch(e){}location.reload()};
-if(auth)auth.onAuthStateChanged(u=>{if(u){if(!started){started=true;start()}}else{started=false;showLogin()}});
+if(auth)auth.onAuthStateChanged(u=>{if(u){document.body.classList.toggle("ops",!ADMIN_EMAILS.some(a=>a.toLowerCase()===(u.email||"").toLowerCase()));if(!started){started=true;start()}}else{started=false;showLogin()}});
 else showLogin();
 
 /* ---- storage + Firebase sync ---- */
@@ -288,7 +290,7 @@ function renderParcels(){
     <small>${p.origin} → ${p.dest} · ${p.pcs} pc · ${p.kg} kg · ${esc(p.rName)} ${esc(p.rPhone)}</small>
     <div>${esc(p.desc)}</div>${p.photo?`<img class="ph" src="${p.photo}" alt="Parcel photo">`:""}</div>
     <div style="text-align:right"><span class="tag ${p.status.split(" ")[0]}">${p.status}</span>
-    <div class="charge">${fmt(p.charge)}</div>${balOf(p)>0?`<span class="tag unpaid">Balance ${fmt(balOf(p))}</span>`:`<span class="tag">Paid</span>`}</div></div>
+    <div class="charge">${fmt(p.charge)}</div>${balOf(p)>0?`<span class="tag unpaid ptag">Balance ${fmt(balOf(p))}</span>`:`<span class="tag ptag">Paid</span>`}</div></div>
     <div class="row" style="margin-top:8px"><select style="width:auto" data-st="${p.id}">${STATUS.map(s=>`<option ${s===p.status?"selected":""}>${s}</option>`).join("")}</select>
     ${balOf(p)>0?`<button class="btn s o" data-pay="${p.id}">Record payment</button>`:""}
     <button class="btn s g" data-pr="${p.id}">Print waybill</button>
@@ -366,7 +368,7 @@ $("#tlist").onclick=e=>{const d=e.target.dataset,t=trucks.find(x=>x.id===(d.ld||
 function payList(p){return Array.isArray(p.payments)?p.payments:(p.pay==="Paid"?[{amt:p.charge,method:"Earlier booking",ref:"",t:p.created,at:p.origin}]:[])}
 function paidOf(p){return payList(p).reduce((a,x)=>a+x.amt,0)}
 function balOf(p){return Math.max(0,p.charge-paidOf(p))}
-function okToDeliver(p){return balOf(p)<=0||confirm(`${p.waybill} still has ${fmt(balOf(p))} unpaid. Mark delivered anyway?`)}
+function okToDeliver(p){return balOf(p)<=0||confirm(document.body.classList.contains("ops")?`${p.waybill} has an unpaid balance. Mark delivered anyway?`:`${p.waybill} still has ${fmt(balOf(p))} unpaid. Mark delivered anyway?`)}
 let payId="";
 function openPay(id){const p=parcels.find(x=>x.id===id);if(!p)return;payId=id;
   $("#paytitle").textContent="Payment – "+p.waybill+" (balance "+fmt(balOf(p))+")";
