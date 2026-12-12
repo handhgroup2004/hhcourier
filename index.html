@@ -53,7 +53,7 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 #toast.on{opacity:1}
 dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340px;width:92%}dialog::backdrop{background:rgba(0,0,0,.4)}
 .big{font:700 26px 'Barlow Condensed';color:var(--teal)}
-body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.ops .ptag,body.ops #sumcard,body.ops #csv{display:none!important}
+body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.ops .ptag,body.ops #sumcard,body.ops #csv{display:none!important}
 #wb{display:none}
 @media print{body>*:not(#wb){display:none!important}#wb{display:block;padding:18px;color:#000;font-family:Barlow,Arial,sans-serif}
 #wb h1{font-size:30px}#wb table td{border:1px solid #000}}
@@ -117,7 +117,7 @@ body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.o
   <div class="card grid">
     <label>Search<input id="q" placeholder="Waybill, name or phone"></label>
     <label>Status<select id="fs"><option value="">All</option></select></label>
-    <label>Branch<select id="fb"><option value="">All branches</option><option>Mzuzu</option><option>Lilongwe</option><option>Limbe</option></select></label>
+    <label id="fbw">Branch<select id="fb"><option value="">All branches</option><option>Mzuzu</option><option>Lilongwe</option><option>Limbe</option></select></label>
   </div>
   <div id="plist"></div>
 </section>
@@ -139,6 +139,7 @@ body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.o
   <div class="card"><div class="grid">
     <label>Action<select id="sa"><option value="Loaded">Load onto truck</option><option value="Arrived">Mark arrived</option><option value="Delivered">Mark delivered</option></select></label>
     <label id="stw">Truck<select id="st"></select></label></div>
+    <label style="margin-top:10px">Handheld scanner<input id="sin" inputmode="none" autocomplete="off" autocapitalize="characters" placeholder="Ready – pull the scanner trigger"></label>
     <video id="sv" playsinline muted style="width:100%;max-width:420px;margin-top:10px;border-radius:6px;background:#000"></video>
     <div class="row" style="margin-top:8px"><button class="btn o" id="sgo" type="button">Start camera</button><button class="btn g" id="sstop" type="button">Stop</button></div>
     <p style="color:var(--mute);font-size:13px">Point the camera at the QR code on the printed waybill. Each scan updates the parcel and the customer's tracking page.</p></div>
@@ -187,6 +188,8 @@ body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.o
 /* ===== SETTINGS: edit these before publishing ===== */
 const FIREBASE = { apiKey:"AIzaSyCbH1p8KgtozTESvrFkCWtIlO_y_BqhvEk", authDomain:"hhtransport-63c7f.firebaseapp.com", projectId:"hhtransport-63c7f", appId:"1:495236583741:web:8706605cb9d74b531f7554" };
 const ADMIN_EMAILS = ["handhgroup2004@gmail.com"]; // only these logins see payments; all other staff logins do not
+const STAFF = {"handhlimbe@gmail.com":"Limbe","handhmzuzu@gmail.com":"Mzuzu","handhllw@gmail.com":"Lilongwe"}; // branch logins
+let isAdmin=false, myBranch=null;
 const HUBS = ["Mzuzu","Lilongwe","Limbe"], CODE = {Mzuzu:"MZ",Lilongwe:"LL",Limbe:"LB"};
 const STATUS = ["Received","Loaded","In transit","Arrived","Delivered"];
 const TRACK_URL = location.origin+location.pathname.replace(/[^/]*$/,"")+"track.html"; // public tracking page (same folder)
@@ -214,7 +217,17 @@ $("#lf").onsubmit=async e=>{e.preventDefault();const err=$("#lerr");err.classLis
   try{await auth.signInWithEmailAndPassword($("#em").value.trim(),$("#pw").value);$("#pw").value=""}
   catch(ex){const c=ex.code||"";err.textContent=c==="auth/network-request-failed"?"No internet connection. Try again.":c==="auth/too-many-requests"?"Too many attempts. Wait a few minutes and try again.":"Wrong email or password.";err.classList.remove("hide")}};
 $("#out").onclick=async()=>{try{if(auth)await auth.signOut()}catch(e){}location.reload()};
-if(auth)auth.onAuthStateChanged(u=>{if(u){document.body.classList.toggle("ops",!ADMIN_EMAILS.some(a=>a.toLowerCase()===(u.email||"").toLowerCase()));if(!started){started=true;start()}}else{started=false;showLogin()}});
+if(auth)auth.onAuthStateChanged(u=>{if(u){
+  const em=(u.email||"").toLowerCase();
+  isAdmin=ADMIN_EMAILS.some(a=>a.toLowerCase()===em);myBranch=isAdmin?null:(STAFF[em]||null);
+  if(!isAdmin&&!myBranch){const err=$("#lerr");err.textContent="This account has no access. Ask the admin.";err.classList.remove("hide");auth.signOut();return}
+  document.body.classList.toggle("ops",!isAdmin);
+  const prev=localStorage.getItem("hh_user");
+  if(prev&&prev!==em){parcels=[];trucks=[]}
+  localStorage.setItem("hh_user",em);
+  if(myBranch){parcels=parcels.filter(p=>p.origin===myBranch||p.dest===myBranch);trucks=trucks.filter(t=>t.from===myBranch||t.to===myBranch)}
+  persist();
+  if(!started){started=true;start()}}else{started=false;showLogin()}});
 else showLogin();
 
 /* ---- storage + Firebase sync ---- */
@@ -225,9 +238,21 @@ function save(coll,obj){const arr=coll==="courier_parcels"?parcels:trucks;if(!ar
 function initSync(){
   if(!FIREBASE.apiKey||FIREBASE.apiKey.startsWith("PASTE")){$("#sync").textContent="Offline mode (this device only)";return}
   try{db=firebase.firestore();
-    const watch=(coll,get,set)=>db.collection(coll).onSnapshot(s=>{const m=new Map(get().map(x=>[x.id,x]));s.forEach(d=>m.set(d.id,d.data()));set([...m.values()]);persist();render();$("#sync").textContent="Synced"},()=>$("#sync").textContent="Sync failed – saved on this device");
-    watch("courier_parcels",()=>parcels,v=>parcels=v);watch("courier_trucks",()=>trucks,v=>trucks=v);
-    parcels.forEach(p=>{db.collection("courier_parcels").doc(p.id).set(p);db.collection("courier_track").doc(p.waybill).set(pub(p))});trucks.forEach(t=>db.collection("courier_trucks").doc(t.id).set(t));
+    const C=n=>db.collection(n);
+    const watch=(queries,get,set,onFirst)=>{const ids=new Set();let pend=queries.length;
+      queries.forEach(q=>{let first=true;q.onSnapshot(s=>{
+        const m=new Map(get().map(x=>[x.id,x]));
+        s.docChanges().forEach(c=>{if(c.type==="removed")m.delete(c.doc.id);else{m.set(c.doc.id,c.doc.data());ids.add(c.doc.id)}});
+        set([...m.values()]);persist();render();$("#sync").textContent="Synced";
+        if(first){first=false;if(--pend===0)onFirst(get().filter(x=>!ids.has(x.id)))}
+      },()=>$("#sync").textContent="Sync failed – saved on this device")})};
+    const P=C("courier_parcels"),T=C("courier_trucks");
+    const pq=myBranch?[P.where("origin","==",myBranch),P.where("dest","==",myBranch)]:[P];
+    const tq=myBranch?[T.where("from","==",myBranch),T.where("to","==",myBranch)]:[T];
+    watch(pq,()=>parcels,v=>parcels=v,local=>{
+      local.forEach(p=>{P.doc(p.id).set(p).catch(()=>{});C("courier_track").doc(p.waybill).set(pub(p)).catch(()=>{})});
+      if(isAdmin)parcels.forEach(p=>C("courier_track").doc(p.waybill).set(pub(p)).catch(()=>{}))});
+    watch(tq,()=>trucks,v=>trucks=v,local=>local.forEach(t=>T.doc(t.id).set(t).catch(()=>{})));
   }catch(e){$("#sync").textContent="Offline mode (this device only)"}
 }
 
@@ -236,8 +261,9 @@ function start(){
   $("#login").classList.add("hide");$("#app").classList.remove("hide");
   const opts=HUBS.map(h=>`<option>${h}</option>`).join("");
   ["#o","#d","#tfm","#tto"].forEach(s=>$(s).innerHTML=opts);
-  $("#branch").value=load("hh_branch","Lilongwe");$("#o").value=$("#branch").value;$("#d").value=HUBS.find(h=>h!==$("#branch").value);
+  $("#branch").value=myBranch||load("hh_branch","Lilongwe");$("#o").value=$("#branch").value;$("#d").value=HUBS.find(h=>h!==$("#branch").value);
   $("#tfm").value=$("#o").value;$("#tto").value=$("#d").value;
+  if(myBranch)["#branch","#o","#tfm"].forEach(x=>$(x).disabled=true);
   $("#fs").innerHTML+=STATUS.map(s=>`<option>${s}</option>`).join("");
   $("#tdt").value=new Date().toISOString().slice(0,10);
   $("#rates").innerHTML=Object.keys(DEF_RATES).map(k=>`<label>${k.replace("-"," ↔ ")}<input type="number" min="0" data-r="${k}" value="${rates[k]??DEF_RATES[k]}"></label>`).join("");
@@ -245,7 +271,7 @@ function start(){
   initSync();render();estimate();
 }
 $("#branch").onchange=e=>{localStorage.setItem("hh_branch",e.target.value);$("#o").value=e.target.value;estimate()};
-$("#tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;$$("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));$$("main section").forEach(s=>s.classList.toggle("on",s.id===t));if(t!=="scan")stopScan()};
+$("#tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;$$("#tabs button").forEach(b=>b.classList.toggle("on",b===e.target));$$("main section").forEach(s=>s.classList.toggle("on",s.id===t));if(t!=="scan")stopScan();else setTimeout(()=>$("#sin").focus(),50)};
 
 /* ---- charges ---- */
 function rateFor(a,b){const k=[a,b].sort((x,y)=>HUBS.indexOf(x)-HUBS.indexOf(y));
@@ -276,7 +302,9 @@ $("#bf").onsubmit=e=>{e.preventDefault();
   $("#o").value=$("#branch").value;estimate();toast("Parcel booked: "+p.waybill+(tr?" · loaded on "+tr.reg:""));(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
 
 /* ---- parcel list ---- */
-function setStatus(p,s,at){p.status=s;p.history.push({s,t:new Date().toISOString(),at:at||""});save("courier_parcels",p)}
+function canAt(h){return !myBranch||myBranch===h}
+function canSet(p,s){return canAt((s==="Arrived"||s==="Delivered")?p.dest:p.origin)}
+function setStatus(p,s,at){if(!canSet(p,s)){toast("Only the "+((s==="Arrived"||s==="Delivered")?p.dest:p.origin)+" branch can set "+s);render();return}p.status=s;p.history.push({s,t:new Date().toISOString(),at:at||""});save("courier_parcels",p)}
 function render(){renderRoute();renderParcels();renderTrucks();renderSum();renderNotify();renderScanTrucks();renderPays()}
 function renderRoute(){
   const at=h=>parcels.filter(p=>(["Received","Loaded"].includes(p.status)&&p.origin===h)||(["Arrived"].includes(p.status)&&p.dest===h)).length;
@@ -294,6 +322,7 @@ function renderParcels(){
     <div class="row" style="margin-top:8px"><select style="width:auto" data-st="${p.id}">${STATUS.map(s=>`<option ${s===p.status?"selected":""}>${s}</option>`).join("")}</select>
     ${balOf(p)>0?`<button class="btn s o" data-pay="${p.id}">Record payment</button>`:""}
     <button class="btn s g" data-pr="${p.id}">Print waybill</button>
+    <button class="btn s" style="background:var(--bad);color:#fff" data-del="${p.id}">Delete</button>
     <button class="btn s" data-wr="${p.id}">WhatsApp receiver</button><button class="btn s" data-ws="${p.id}">WhatsApp sender</button></div></div>`).join(""):`<div class="empty">No parcels yet. Book the first one in the Book parcel tab.</div>`;
 }
 ["#q","#fs","#fb"].forEach(s=>$(s).oninput=renderParcels);
@@ -302,14 +331,26 @@ $("#plist").onchange=e=>{const id=e.target.dataset.st;if(!id)return;const p=parc
   setStatus(p,e.target.value,["Arrived","Delivered"].includes(e.target.value)?p.dest:p.origin)};
 $("#plist").onclick=e=>{const d=e.target.dataset;
   if(d.pay)openPay(d.pay);
+  if(d.del)delParcel(d.del);
   if(d.pr)printWB(parcels.find(x=>x.id===d.pr));
   if(d.wr)shareWA(parcels.find(x=>x.id===d.wr),"r");
   if(d.ws)shareWA(parcels.find(x=>x.id===d.ws),"s")};
 
 /* ---- waybill ---- */
+const C128="212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112".split(" ");
+function bc128(text){
+  const codes=[104];
+  for(const ch of text){const v=ch.charCodeAt(0)-32;if(v<0||v>94)return "";codes.push(v)}
+  let sum=104;for(let i=1;i<codes.length;i++)sum+=codes[i]*i;
+  codes.push(sum%103,106);
+  let x=10,bars="";
+  codes.forEach(c=>{const p=C128[c];for(let i=0;i<p.length;i++){const w=+p[i];if(i%2===0)bars+=`<rect x="${x}" y="0" width="${w}" height="50"/>`;x+=w}});
+  const W=x+10,svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} 50" shape-rendering="crispEdges"><rect width="${W}" height="50" fill="#fff"/><g fill="#000">${bars}</g></svg>`;
+  return `<img src="data:image/svg+xml;utf8,${encodeURIComponent(svg)}" style="height:50px;width:${W*2}px;max-width:100%" alt="barcode">`}
 const qrImg=t=>{try{const q=qrcode(0,"M");q.addData(t);q.make();return q.createDataURL(4)}catch(e){return ""}};
 function printWB(p){
   $("#wb").innerHTML=`<img src="${LOGO}" style="height:70px;display:block" alt="H&amp;H Haulage">${qrImg(TRACK_URL+"?w="+p.waybill)?`<img src="${qrImg(TRACK_URL+"?w="+p.waybill)}" style="float:right;height:90px" alt="QR">`:""}<h2 style="margin-top:8px">Courier Dept – Waybill ${esc(p.waybill)}</h2>
+  <div style="margin:6px 0">${bc128(p.waybill)}</div>
   <table><tr><td>Date</td><td>${new Date(p.created).toLocaleString()}</td></tr>
   <tr><td>Route</td><td>${p.origin} → ${p.dest}</td></tr>
   <tr><td>Sender</td><td>${esc(p.sName)} · ${esc(p.sPhone)}</td></tr>
@@ -356,13 +397,20 @@ function renderTrucks(){
   $("#tlist").innerHTML=L.length?L.map(t=>{const on=parcels.filter(p=>p.truckId===t.id),wait=parcels.filter(p=>p.status==="Received"&&p.origin===t.from&&p.dest===t.to).length;
     return `<div class="card"><div class="p"><div><h3>${esc(t.reg)} · ${t.from} → ${t.to}</h3><small>Driver ${esc(t.driver)} · ${t.date}</small></div><span class="tag ${t.status==="Departed"?"In":""}">${t.status}</span></div>
     <div style="margin:6px 0">${on.length} parcel(s), ${on.reduce((a,p)=>a+p.kg,0).toFixed(1)} kg loaded</div>
-    <div class="row">${t.status==="Planned"?`<button class="btn s" data-ld="${t.id}">Load ${wait} waiting parcel(s)</button><button class="btn s o" data-dp="${t.id}">Depart</button>`:""}
-    ${t.status==="Departed"?`<button class="btn s o" data-ar="${t.id}">Mark arrived at ${t.to}</button>`:""}</div></div>`}).join(""):`<div class="empty">No trips yet. Add a truck trip above, then load waiting parcels.</div>`;
+    <div class="row">${t.status==="Planned"&&canAt(t.from)?`<button class="btn s" data-ld="${t.id}">Load ${wait} waiting parcel(s)</button><button class="btn s o" data-dp="${t.id}">Depart</button>`:""}
+    ${t.status==="Departed"&&canAt(t.to)?`<button class="btn s o" data-ar="${t.id}">Mark arrived at ${t.to}</button>`:""}</div></div>`}).join(""):`<div class="empty">No trips yet. Add a truck trip above, then load waiting parcels.</div>`;
 }
 $("#tlist").onclick=e=>{const d=e.target.dataset,t=trucks.find(x=>x.id===(d.ld||d.dp||d.ar));if(!t)return;
   if(d.ld){parcels.filter(p=>p.status==="Received"&&p.origin===t.from&&p.dest===t.to).forEach(p=>{p.truckId=t.id;setStatus(p,"Loaded",t.from)});toast("Parcels loaded")}
   if(d.dp){const n=parcels.filter(p=>p.truckId===t.id);if(!n.length){toast("Load parcels first");return}n.forEach(p=>setStatus(p,"In transit",t.from));t.status="Departed";save("courier_trucks",t)}
   if(d.ar){parcels.filter(p=>p.truckId===t.id&&p.status==="In transit").forEach(p=>setStatus(p,"Arrived",t.to));t.status="Arrived";save("courier_trucks",t)}};
+
+/* ---- admin: delete parcel ---- */
+function delParcel(id){const p=parcels.find(x=>x.id===id);if(!p||!isAdmin)return;
+  if(!confirm(`Delete waybill ${p.waybill} permanently? This cannot be undone.`))return;
+  parcels=parcels.filter(x=>x.id!==id);persist();render();
+  if(db){db.collection("courier_parcels").doc(id).delete().catch(()=>toast("Delete failed"));db.collection("courier_track").doc(p.waybill).delete().catch(()=>{})}
+  toast("Parcel deleted")}
 
 /* ---- payments ---- */
 function payList(p){return Array.isArray(p.payments)?p.payments:(p.pay==="Paid"?[{amt:p.charge,method:"Earlier booking",ref:"",t:p.created,at:p.origin}]:[])}
@@ -409,20 +457,26 @@ $("#notify").onclick=e=>{const d=e.target.dataset,p=parcels.find(x=>x.id===(d.nf
   if(d.dl&&okToDeliver(p))setStatus(p,"Delivered",p.dest)};
 
 /* ---- scan waybill QR to update ---- */
-let stream=null,scanTimer=null,lastCode="",lastAt=0;
+let stream=null,scanTimer=null,lastCode="",lastAt=0,det=null;
+try{if("BarcodeDetector" in window){try{det=new BarcodeDetector({formats:["qr_code","code_128","code_39","ean_13","ean_8","upc_a","upc_e","itf","codabar"]})}catch(e){det=new BarcodeDetector()}}}catch(e){det=null}
 function renderScanTrucks(){const sel=$("#st"),cur=sel.value,L=trucks.filter(t=>t.status==="Planned");
   sel.innerHTML=L.length?L.map(t=>`<option value="${t.id}">${esc(t.reg)} · ${t.from} → ${t.to} · ${t.date}</option>`).join(""):`<option value="">No planned trucks</option>`;
   if(L.some(t=>t.id===cur))sel.value=cur}
 function stopScan(){clearInterval(scanTimer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("#sv").srcObject=null}
-$("#sa").onchange=()=>$("#stw").classList.toggle("hide",$("#sa").value!=="Loaded");
+$("#sa").onchange=()=>{$("#stw").classList.toggle("hide",$("#sa").value!=="Loaded");$("#sin").focus()};
+$("#st").onchange=()=>$("#sin").focus();
+$("#sin").onkeydown=e=>{if(e.key!=="Enter")return;e.preventDefault();const v=e.target.value.trim();e.target.value="";if(v)onScan(v)};
+$("#sin").onblur=()=>setTimeout(()=>{const a=document.activeElement;if($("#scan").classList.contains("on")&&(!a||a===document.body))$("#sin").focus()},250);
 $("#sstop").onclick=stopScan;
 $("#sgo").onclick=async()=>{
-  if(typeof jsQR==="undefined"){toast("Scanner not loaded. Check your internet.");return}
+  if(!det&&typeof jsQR==="undefined"){toast("Scanner not loaded. Check your internet.");return}
   stopScan();
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}})}catch(e){toast("Camera not allowed");return}
   const v=$("#sv");v.srcObject=stream;await v.play();
   const c=document.createElement("canvas"),x=c.getContext("2d",{willReadFrequently:true});
-  scanTimer=setInterval(()=>{if(!v.videoWidth)return;c.width=v.videoWidth;c.height=v.videoHeight;x.drawImage(v,0,0);
+  scanTimer=setInterval(()=>{if(!v.videoWidth)return;
+    if(det){det.detect(v).then(r=>{if(r.length&&r[0].rawValue)onScan(r[0].rawValue.trim())}).catch(()=>{});return}
+    c.width=v.videoWidth;c.height=v.videoHeight;x.drawImage(v,0,0);
     const r=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height);if(r&&r.data)onScan(r.data.trim())},300)};
 function onScan(code){
   try{const u=new URL(code);code=(u.searchParams.get("w")||code).trim().toUpperCase()}catch(e){code=code.toUpperCase()}
@@ -431,6 +485,7 @@ function onScan(code){
   const log=m=>{$("#slog").insertAdjacentHTML("afterbegin",`<div class="card">${m}</div>`);if(navigator.vibrate)navigator.vibrate(120)};
   if(!p){log("Unknown waybill: "+esc(code));return}
   if(p.status===a){log(esc(p.waybill)+" is already "+a);return}
+  if(!canSet(p,a)){log(esc(p.waybill)+": only the "+((a==="Arrived"||a==="Delivered")?p.dest:p.origin)+" branch can do this");return}
   if(a==="Loaded"){const t=trucks.find(x=>x.id===$("#st").value);
     if(!t){toast("Choose a planned truck first");return}
     if(p.origin!==t.from||p.dest!==t.to){log(`${esc(p.waybill)} is ${p.origin} → ${p.dest}, not this truck's route`);return}
