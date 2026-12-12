@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track your parcel – H&amp;H Haulage Courier</title>
+<style>
+:root{--paper:#f2f5f4;--card:#fff;--ink:#14211f;--mute:#5d6e6a;--teal:#0f4c4a;--orange:#e8590c;--line:#cfd8d5;--ok:#1f7a45}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,Arial,sans-serif}
+header{background:var(--teal);color:#fff;padding:16px}
+header h1{margin:0;font-size:22px}header p{margin:2px 0 0;opacity:.85;font-size:14px}
+main{max-width:520px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;margin-bottom:14px}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0;padding:12px;border:1px solid var(--line);border-radius:4px;font:inherit;text-transform:uppercase}
+button{background:var(--orange);color:#fff;border:0;border-radius:4px;padding:12px 18px;font:inherit;font-weight:600}
+h2{margin:0 0 2px;font-size:19px;word-break:break-all}
+.st{display:inline-block;background:var(--teal);color:#fff;border-radius:20px;padding:3px 12px;font-size:14px;margin:6px 0}
+.st.done{background:var(--ok)}
+ol{list-style:none;margin:14px 0 0;padding:0}
+li{position:relative;padding:0 0 14px 28px;color:var(--mute)}
+li:before{content:"";position:absolute;left:0;top:4px;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid var(--line)}
+li:after{content:"";position:absolute;left:6px;top:20px;bottom:-4px;width:2px;background:var(--line)}
+li:last-child:after{display:none}
+li.on{color:var(--ink);font-weight:600}li.on:before{background:var(--ok);border-color:var(--ok)}
+li small{display:block;font-weight:400;color:var(--mute)}
+.msg{color:var(--mute)}.err{color:#b3261e}
+</style>
+</head>
+<body>
+<header><h1>H&amp;H Haulage Courier</h1><p>Track your parcel</p></header>
+<main>
+  <div class="card">
+    <form id="f"><input id="w" placeholder="Waybill e.g. HH-LB-261212-XOUG" autocomplete="off" required><button>Track</button></form>
+  </div>
+  <div id="res"></div>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* Use the SAME Firebase values as index.html */
+const FIREBASE = { apiKey:"AIzaSyCbH1p8KgtozTESvrFkCWtIlO_y_BqhvEk", authDomain:"hhtransport-63c7f.firebaseapp.com", projectId:"hhtransport-63c7f", appId:"1:495236583741:web:8706605cb9d74b531f7554" };
+const STATUS = ["Received","Loaded","In transit","Arrived","Delivered"];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let db=null;
+try{firebase.initializeApp(FIREBASE);db=firebase.firestore()}catch(e){}
+
+async function track(w){
+  const r=$("#res");w=w.trim().toUpperCase();
+  if(!w)return;
+  r.innerHTML='<div class="card msg">Looking up…</div>';
+  try{
+    if(!db||FIREBASE.apiKey.startsWith("PASTE"))throw new Error("setup");
+    const d=await db.collection("courier_track").doc(w).get();
+    if(!d.exists){r.innerHTML='<div class="card err">No parcel found with that waybill number. Please check it and try again.</div>';return}
+    show(d.data());
+  }catch(e){
+    r.innerHTML='<div class="card err">Tracking is not available right now. Please call the nearest H&amp;H collection point and quote your waybill number.</div>';
+  }
+}
+function show(p){
+  const idx=STATUS.indexOf(p.status),h=p.history||[];
+  const when=s=>{const x=h.slice().reverse().find(e=>e.s===s);return x?new Date(x.t).toLocaleString()+(x.at?" · "+esc(x.at):""):""};
+  $("#res").innerHTML=`<div class="card"><h2>${esc(p.waybill)}</h2>
+   <div style="color:var(--mute)">${esc(p.origin)} → ${esc(p.dest)}</div>
+   <span class="st ${p.status==="Delivered"?"done":""}">${esc(p.status)}</span>
+   <ol>${STATUS.map((s,i)=>`<li class="${i<=idx?"on":""}">${s}<small>${i<=idx?when(s):""}</small></li>`).join("")}</ol></div>`;
+}
+$("#f").onsubmit=e=>{e.preventDefault();const w=$("#w").value.trim();history.replaceState(null,"","?w="+encodeURIComponent(w));track(w)};
+const q=new URLSearchParams(location.search).get("w");
+if(q){$("#w").value=q;track(q)}
+</script>
+</body>
+</html>

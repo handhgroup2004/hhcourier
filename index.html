@@ -153,9 +153,10 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 <script>
 /* ===== SETTINGS: edit these before publishing ===== */
 const PASSWORD_HASH = "ad0d62ed22683ac6ab70219c233608bfc612ad8f3e9ca7244bd03ce7f79dd3c4"; // SHA-256 of "courier123"
-const FIREBASE = { apiKey:"PASTE_API_KEY", authDomain:"hhtransport-63c7f.firebaseapp.com", projectId:"hhtransport-63c7f", appId:"PASTE_APP_ID" };
+const FIREBASE = { apiKey:"AIzaSyCbH1p8KgtozTESvrFkCWtIlO_y_BqhvEk", authDomain:"hhtransport-63c7f.firebaseapp.com", projectId:"hhtransport-63c7f", appId:"1:495236583741:web:8706605cb9d74b531f7554" };
 const HUBS = ["Mzuzu","Lilongwe","Limbe"], CODE = {Mzuzu:"MZ",Lilongwe:"LL",Limbe:"LB"};
 const STATUS = ["Received","Loaded","In transit","Arrived","Delivered"];
+const TRACK_URL = location.origin+location.pathname.replace(/[^/]*$/,"")+"track.html"; // public tracking page (same folder)
 const DEF_RATES = {"Mzuzu-Lilongwe":1500,"Lilongwe-Limbe":1400,"Mzuzu-Limbe":2500};
 /* ================================================== */
 
@@ -179,13 +180,15 @@ if(sessionStorage.getItem("hh_in"))start();
 
 /* ---- storage + Firebase sync ---- */
 function persist(){localStorage.setItem("hh_parcels",JSON.stringify(parcels));localStorage.setItem("hh_trucks",JSON.stringify(trucks))}
-function save(coll,obj){const arr=coll==="courier_parcels"?parcels:trucks;if(!arr.some(x=>x.id===obj.id))arr.push(obj);persist();render();if(db)db.collection(coll).doc(obj.id).set(obj).catch(()=>$("#sync").textContent="Sync failed – saved on this device")}
+const pub=p=>({waybill:p.waybill,origin:p.origin,dest:p.dest,status:p.status,history:(p.history||[]).map(h=>({s:h.s,t:h.t,at:h.at||""})),updated:new Date().toISOString()});
+function save(coll,obj){const arr=coll==="courier_parcels"?parcels:trucks;if(!arr.some(x=>x.id===obj.id))arr.push(obj);persist();render();if(db){db.collection(coll).doc(obj.id).set(obj).catch(()=>$("#sync").textContent="Sync failed – saved on this device");
+    if(coll==="courier_parcels")db.collection("courier_track").doc(obj.waybill).set(pub(obj)).catch(()=>{})}}
 function initSync(){
   if(!FIREBASE.apiKey||FIREBASE.apiKey.startsWith("PASTE")){$("#sync").textContent="Offline mode (this device only)";return}
   try{firebase.initializeApp(FIREBASE);db=firebase.firestore();
     const watch=(coll,get,set)=>db.collection(coll).onSnapshot(s=>{const m=new Map(get().map(x=>[x.id,x]));s.forEach(d=>m.set(d.id,d.data()));set([...m.values()]);persist();render();$("#sync").textContent="Synced"},()=>$("#sync").textContent="Sync failed – saved on this device");
     watch("courier_parcels",()=>parcels,v=>parcels=v);watch("courier_trucks",()=>trucks,v=>trucks=v);
-    parcels.forEach(p=>db.collection("courier_parcels").doc(p.id).set(p));trucks.forEach(t=>db.collection("courier_trucks").doc(t.id).set(t));
+    parcels.forEach(p=>{db.collection("courier_parcels").doc(p.id).set(p);db.collection("courier_track").doc(p.waybill).set(pub(p))});trucks.forEach(t=>db.collection("courier_trucks").doc(t.id).set(t));
   }catch(e){$("#sync").textContent="Offline mode (this device only)"}
 }
 
@@ -289,7 +292,7 @@ async function makeWBImage(p){
 function waPhone(v){let n=String(v).replace(/\D/g,"");if(n.startsWith("0"))n="265"+n.slice(1);else if(!n.startsWith("265")&&n.length<=9)n="265"+n;return n}
 async function shareWA(p,who){
   const blob=await makeWBImage(p),file=new File([blob],p.waybill+".jpg",{type:"image/jpeg"});
-  const text=`H&H Haulage Courier – Waybill ${p.waybill}\n${p.origin} → ${p.dest}\nReceiver: ${p.rName}\nCharge: ${fmt(p.charge)} (${p.pay})\nQuote the waybill number to track your parcel.`;
+  const text=`H&H Haulage Courier – Waybill ${p.waybill}\n${p.origin} → ${p.dest}\nReceiver: ${p.rName}\nCharge: ${fmt(p.charge)} (${p.pay})\nTrack your parcel: ${TRACK_URL}?w=${p.waybill}\nOr quote the waybill number to our staff.`;
   try{
     if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text,title:p.waybill});return}
   }catch(err){if(err.name==="AbortError")return}
