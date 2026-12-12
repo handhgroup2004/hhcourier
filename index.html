@@ -51,6 +51,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px;borde
 img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:block;margin-top:6px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:4px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:1}
+dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340px;width:92%}dialog::backdrop{background:rgba(0,0,0,.4)}
+.big{font:700 26px 'Barlow Condensed';color:var(--teal)}
 #wb{display:none}
 @media print{body>*:not(#wb){display:none!important}#wb{display:block;padding:18px;color:#000;font-family:Barlow,Arial,sans-serif}
 #wb h1{font-size:30px}#wb table td{border:1px solid #000}}
@@ -62,8 +64,9 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 <div id="login">
   <form id="lf">
     <img data-logo class="lg" alt="H&amp;H Haulage – You call, we haul"><p style="text-align:center">Courier Dept – staff sign in</p>
-    <label>Password<input id="pw" type="password" autocomplete="current-password" required></label>
-    <p id="lerr" class="hide" style="color:var(--bad);margin:8px 0 0">Wrong password. Try again.</p>
+    <label>Email<input id="em" type="email" autocomplete="username" required></label>
+    <label style="margin-top:8px">Password<input id="pw" type="password" autocomplete="current-password" required></label>
+    <p id="lerr" class="hide" style="color:var(--bad);margin:8px 0 0">Wrong email or password.</p>
     <button class="btn o" style="width:100%;margin-top:14px">Sign in</button>
   </form>
 </div>
@@ -79,7 +82,7 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 <div class="route"><div class="line" id="routeLine"></div></div>
 <nav id="tabs">
   <button data-t="book" class="on">Book parcel</button><button data-t="parcels">Parcels</button>
-  <button data-t="trucks">Trucks</button><button data-t="scan">Scan</button><button data-t="track">Track</button><button data-t="reports">Reports</button>
+  <button data-t="trucks">Trucks</button><button data-t="scan">Scan</button><button data-t="track">Track</button><button data-t="pays">Payments</button><button data-t="reports">Reports</button>
 </nav>
 <main>
 <section id="book" class="on">
@@ -94,6 +97,7 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
       <label>Pieces<input id="pc" type="number" min="1" value="1" required></label>
       <label>Weight (kg)<input id="kg" type="number" min="0.1" step="0.1" required></label>
       <label>Payment<select id="pay"><option>Paid</option><option>Pay on delivery</option></select></label>
+      <label>Payment method<select id="pm"><option>Cash</option><option>Airtel Money</option><option>TNM Mpamba</option><option>Bank transfer</option></select></label>
       <label>Charge (MWK)<input id="ch" type="number" min="0" required></label>
     </div>
     <label style="margin-top:10px">Contents<textarea id="ds" rows="2" required></textarea></label>
@@ -145,6 +149,13 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
   <div id="tres"></div>
 </section>
 
+<section id="pays">
+  <div class="card"><div id="psum"></div></div>
+  <div class="card"><h3>Outstanding balances</h3><div id="pout"></div></div>
+  <div class="card"><h3>Recent payments</h3><div id="plog"></div></div>
+  <button class="btn" id="pcsv">Download payments as CSV</button>
+</section>
+
 <section id="reports">
   <div class="card"><h2>Summary</h2><div id="sum"></div></div>
   <div class="card"><h2>Rates (MWK per kg)</h2>
@@ -156,6 +167,13 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 </main>
 </div>
 
+<dialog id="paydlg"><form id="payf">
+  <h3 id="paytitle"></h3>
+  <label>Amount (MWK)<input id="pamt" type="number" min="1" step="any" required></label>
+  <label>Method<select id="pmeth"><option>Cash</option><option>Airtel Money</option><option>TNM Mpamba</option><option>Bank transfer</option></select></label>
+  <label>Reference (optional)<input id="pref" placeholder="Mobile money or bank reference"></label>
+  <div class="row" style="margin-top:12px"><button class="btn o">Save payment</button><button class="btn g" type="button" id="paycancel">Cancel</button></div>
+</form></dialog>
 <div id="wb"></div>
 <div id="toast" role="status"></div>
 
@@ -163,9 +181,9 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 /* ===== SETTINGS: edit these before publishing ===== */
-const PASSWORD_HASH = "ad0d62ed22683ac6ab70219c233608bfc612ad8f3e9ca7244bd03ce7f79dd3c4"; // SHA-256 of "courier123"
 const FIREBASE = { apiKey:"AIzaSyCbH1p8KgtozTESvrFkCWtIlO_y_BqhvEk", authDomain:"hhtransport-63c7f.firebaseapp.com", projectId:"hhtransport-63c7f", appId:"1:495236583741:web:8706605cb9d74b531f7554" };
 const HUBS = ["Mzuzu","Lilongwe","Limbe"], CODE = {Mzuzu:"MZ",Lilongwe:"LL",Limbe:"LB"};
 const STATUS = ["Received","Loaded","In transit","Arrived","Delivered"];
@@ -186,10 +204,16 @@ const LOGO="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwMDAgQDA
 $$("img[data-logo]").forEach(i=>i.src=LOGO);
 
 /* ---- login ---- */
-$("#lf").onsubmit=async e=>{e.preventDefault();
-  if(await sha($("#pw").value)===PASSWORD_HASH){sessionStorage.setItem("hh_in","1");start()}else $("#lerr").classList.remove("hide")};
-$("#out").onclick=()=>{sessionStorage.removeItem("hh_in");location.reload()};
-if(sessionStorage.getItem("hh_in"))start();
+let auth=null,started=false;
+try{firebase.initializeApp(FIREBASE);auth=firebase.auth()}catch(e){}
+function showLogin(){$("#app").classList.add("hide");$("#login").classList.remove("hide")}
+$("#lf").onsubmit=async e=>{e.preventDefault();const err=$("#lerr");err.classList.add("hide");
+  if(!auth){err.textContent="Sign-in is not available. Check the Firebase settings.";err.classList.remove("hide");return}
+  try{await auth.signInWithEmailAndPassword($("#em").value.trim(),$("#pw").value);$("#pw").value=""}
+  catch(ex){const c=ex.code||"";err.textContent=c==="auth/network-request-failed"?"No internet connection. Try again.":c==="auth/too-many-requests"?"Too many attempts. Wait a few minutes and try again.":"Wrong email or password.";err.classList.remove("hide")}};
+$("#out").onclick=async()=>{try{if(auth)await auth.signOut()}catch(e){}location.reload()};
+if(auth)auth.onAuthStateChanged(u=>{if(u){if(!started){started=true;start()}}else{started=false;showLogin()}});
+else showLogin();
 
 /* ---- storage + Firebase sync ---- */
 function persist(){localStorage.setItem("hh_parcels",JSON.stringify(parcels));localStorage.setItem("hh_trucks",JSON.stringify(trucks))}
@@ -198,7 +222,7 @@ function save(coll,obj){const arr=coll==="courier_parcels"?parcels:trucks;if(!ar
     if(coll==="courier_parcels")db.collection("courier_track").doc(obj.waybill).set(pub(obj)).catch(()=>{})}}
 function initSync(){
   if(!FIREBASE.apiKey||FIREBASE.apiKey.startsWith("PASTE")){$("#sync").textContent="Offline mode (this device only)";return}
-  try{firebase.initializeApp(FIREBASE);db=firebase.firestore();
+  try{db=firebase.firestore();
     const watch=(coll,get,set)=>db.collection(coll).onSnapshot(s=>{const m=new Map(get().map(x=>[x.id,x]));s.forEach(d=>m.set(d.id,d.data()));set([...m.values()]);persist();render();$("#sync").textContent="Synced"},()=>$("#sync").textContent="Sync failed – saved on this device");
     watch("courier_parcels",()=>parcels,v=>parcels=v);watch("courier_trucks",()=>trucks,v=>trucks=v);
     parcels.forEach(p=>{db.collection("courier_parcels").doc(p.id).set(p);db.collection("courier_track").doc(p.waybill).set(pub(p))});trucks.forEach(t=>db.collection("courier_trucks").doc(t.id).set(t));
@@ -243,6 +267,7 @@ $("#bf").onsubmit=e=>{e.preventDefault();
     sName:$("#sn").value.trim(),sPhone:$("#sp").value.trim(),rName:$("#rn").value.trim(),rPhone:$("#rp").value.trim(),
     desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,charge:+$("#ch").value,pay:$("#pay").value,
     photo,status:"Received",truckId:"",history:[{s:"Received",t:now,at:o}],created:now};
+  p.payments=p.pay==="Paid"&&p.charge>0?[{amt:p.charge,method:$("#pm").value,ref:"",t:now,at:o}]:[];
   const tr=trucks.filter(x=>x.status==="Planned"&&x.from===o&&x.to===d).sort((a,b)=>a.date.localeCompare(b.date))[0];
   if(tr){p.truckId=tr.id;p.status="Loaded";p.history.push({s:"Loaded",t:now,at:o})}
   save("courier_parcels",p);e.target.reset();photo="";$("#prev").classList.add("hide");$("#pc").value=1;
@@ -250,7 +275,7 @@ $("#bf").onsubmit=e=>{e.preventDefault();
 
 /* ---- parcel list ---- */
 function setStatus(p,s,at){p.status=s;p.history.push({s,t:new Date().toISOString(),at:at||""});save("courier_parcels",p)}
-function render(){renderRoute();renderParcels();renderTrucks();renderSum();renderNotify();renderScanTrucks()}
+function render(){renderRoute();renderParcels();renderTrucks();renderSum();renderNotify();renderScanTrucks();renderPays()}
 function renderRoute(){
   const at=h=>parcels.filter(p=>(["Received","Loaded"].includes(p.status)&&p.origin===h)||(["Arrived"].includes(p.status)&&p.dest===h)).length;
   const mv=(a,b)=>parcels.filter(p=>p.status==="In transit"&&[p.origin,p.dest].sort().join()===[a,b].sort().join()).length;
@@ -263,15 +288,18 @@ function renderParcels(){
     <small>${p.origin} → ${p.dest} · ${p.pcs} pc · ${p.kg} kg · ${esc(p.rName)} ${esc(p.rPhone)}</small>
     <div>${esc(p.desc)}</div>${p.photo?`<img class="ph" src="${p.photo}" alt="Parcel photo">`:""}</div>
     <div style="text-align:right"><span class="tag ${p.status.split(" ")[0]}">${p.status}</span>
-    <div class="charge">${fmt(p.charge)}</div><span class="tag ${p.pay==="Paid"?"":"unpaid"}">${p.pay}</span></div></div>
+    <div class="charge">${fmt(p.charge)}</div>${balOf(p)>0?`<span class="tag unpaid">Balance ${fmt(balOf(p))}</span>`:`<span class="tag">Paid</span>`}</div></div>
     <div class="row" style="margin-top:8px"><select style="width:auto" data-st="${p.id}">${STATUS.map(s=>`<option ${s===p.status?"selected":""}>${s}</option>`).join("")}</select>
+    ${balOf(p)>0?`<button class="btn s o" data-pay="${p.id}">Record payment</button>`:""}
     <button class="btn s g" data-pr="${p.id}">Print waybill</button>
     <button class="btn s" data-wr="${p.id}">WhatsApp receiver</button><button class="btn s" data-ws="${p.id}">WhatsApp sender</button></div></div>`).join(""):`<div class="empty">No parcels yet. Book the first one in the Book parcel tab.</div>`;
 }
 ["#q","#fs","#fb"].forEach(s=>$(s).oninput=renderParcels);
 $("#plist").onchange=e=>{const id=e.target.dataset.st;if(!id)return;const p=parcels.find(x=>x.id===id);
+  if(e.target.value==="Delivered"&&!okToDeliver(p)){renderParcels();return}
   setStatus(p,e.target.value,["Arrived","Delivered"].includes(e.target.value)?p.dest:p.origin)};
 $("#plist").onclick=e=>{const d=e.target.dataset;
+  if(d.pay)openPay(d.pay);
   if(d.pr)printWB(parcels.find(x=>x.id===d.pr));
   if(d.wr)shareWA(parcels.find(x=>x.id===d.wr),"r");
   if(d.ws)shareWA(parcels.find(x=>x.id===d.ws),"s")};
@@ -334,15 +362,49 @@ $("#tlist").onclick=e=>{const d=e.target.dataset,t=trucks.find(x=>x.id===(d.ld||
   if(d.dp){const n=parcels.filter(p=>p.truckId===t.id);if(!n.length){toast("Load parcels first");return}n.forEach(p=>setStatus(p,"In transit",t.from));t.status="Departed";save("courier_trucks",t)}
   if(d.ar){parcels.filter(p=>p.truckId===t.id&&p.status==="In transit").forEach(p=>setStatus(p,"Arrived",t.to));t.status="Arrived";save("courier_trucks",t)}};
 
+/* ---- payments ---- */
+function payList(p){return Array.isArray(p.payments)?p.payments:(p.pay==="Paid"?[{amt:p.charge,method:"Earlier booking",ref:"",t:p.created,at:p.origin}]:[])}
+function paidOf(p){return payList(p).reduce((a,x)=>a+x.amt,0)}
+function balOf(p){return Math.max(0,p.charge-paidOf(p))}
+function okToDeliver(p){return balOf(p)<=0||confirm(`${p.waybill} still has ${fmt(balOf(p))} unpaid. Mark delivered anyway?`)}
+let payId="";
+function openPay(id){const p=parcels.find(x=>x.id===id);if(!p)return;payId=id;
+  $("#paytitle").textContent="Payment – "+p.waybill+" (balance "+fmt(balOf(p))+")";
+  $("#pamt").value=balOf(p);$("#pmeth").value=load("hh_pm","Cash");$("#pref").value="";$("#paydlg").showModal()}
+$("#paycancel").onclick=()=>$("#paydlg").close();
+$("#payf").onsubmit=e=>{e.preventDefault();const p=parcels.find(x=>x.id===payId);if(!p)return;
+  const amt=+$("#pamt").value;
+  if(!(amt>0)){toast("Enter an amount");return}
+  if(amt>balOf(p)){toast("More than the balance of "+fmt(balOf(p)));return}
+  if(!Array.isArray(p.payments))p.payments=payList(p).slice();
+  p.payments.push({amt,method:$("#pmeth").value,ref:$("#pref").value.trim(),t:new Date().toISOString(),at:$("#branch").value});
+  localStorage.setItem("hh_pm",$("#pmeth").value);
+  if(balOf(p)<=0)p.pay="Paid";
+  save("courier_parcels",p);$("#paydlg").close();toast("Payment saved: "+fmt(amt))};
+function allPays(){return parcels.flatMap(p=>payList(p).map(x=>({...x,p}))).sort((a,b)=>b.t.localeCompare(a.t))}
+function renderPays(){
+  const L=allPays(),td=new Date().toDateString(),today=L.filter(x=>new Date(x.t).toDateString()===td);
+  const sum=a=>a.reduce((n,x)=>n+x.amt,0),M=[...new Set(L.map(x=>x.method))];
+  const out=parcels.filter(p=>balOf(p)>0).sort((a,b)=>a.created.localeCompare(b.created));
+  $("#psum").innerHTML=`<div class="grid"><div><small>Collected today</small><div class="big">${fmt(sum(today))}</div></div><div><small>Collected in total</small><div class="big">${fmt(sum(L))}</div></div><div><small>Outstanding</small><div class="big" style="color:var(--bad)">${fmt(out.reduce((n,p)=>n+balOf(p),0))}</div></div></div>
+  ${M.length?`<table style="margin-top:10px"><tr><th>Method</th><th>Today</th><th>Total</th></tr>${M.map(m=>`<tr><td>${esc(m)}</td><td>${fmt(sum(today.filter(x=>x.method===m)))}</td><td>${fmt(sum(L.filter(x=>x.method===m)))}</td></tr>`).join("")}</table>`:""}`;
+  $("#pout").innerHTML=out.length?`<table>${out.map(p=>`<tr><td>${esc(p.waybill)}<br><small>${esc(p.rName)} · ${esc(p.rPhone)} · ${p.status}</small></td><td><b>${fmt(balOf(p))}</b></td><td><button class="btn s o" data-pay="${p.id}">Record payment</button></td></tr>`).join("")}</table>`:`<div class="empty">Nothing outstanding.</div>`;
+  $("#plog").innerHTML=L.length?`<table>${L.slice(0,30).map(x=>`<tr><td>${new Date(x.t).toLocaleString()}</td><td>${esc(x.p.waybill)}</td><td>${fmt(x.amt)}</td><td>${esc(x.method)}${x.ref?" · "+esc(x.ref):""}</td></tr>`).join("")}</table>`:`<div class="empty">No payments recorded yet.</div>`}
+$("#pout").onclick=e=>{if(e.target.dataset.pay)openPay(e.target.dataset.pay)};
+$("#pcsv").onclick=()=>{const c=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const out=[["date","waybill","amount","method","reference","branch","receiver"].join(",")].concat(allPays().map(x=>[x.t,x.p.waybill,x.amt,x.method,x.ref,x.at,x.p.rName].map(c).join(","))).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out],{type:"text/csv"}));a.download="hh-courier-payments.csv";a.click()};
+
 /* ---- arrival notifications + delivery ---- */
 function renderNotify(){
   const L=parcels.filter(p=>p.status==="Arrived");
-  $("#notify").innerHTML=L.length?`<div class="card"><h3>Arrived – tell receivers (${L.length})</h3>`+L.map(p=>`<div class="p" style="padding:8px 0;border-top:1px solid var(--line)"><div>${esc(p.waybill)}<br><small>${esc(p.rName)} · ${p.dest}</small></div><div class="row"><button class="btn s" data-nf="${p.id}">${p.notified?"Resend WhatsApp":"WhatsApp receiver"}</button><button class="btn s o" data-dl="${p.id}">Delivered</button></div></div>`).join("")+`</div>`:""}
-$("#notify").onclick=e=>{const d=e.target.dataset,p=parcels.find(x=>x.id===(d.nf||d.dl));if(!p)return;
+  $("#notify").innerHTML=L.length?`<div class="card"><h3>Arrived – tell receivers (${L.length})</h3>`+L.map(p=>`<div class="p" style="padding:8px 0;border-top:1px solid var(--line)"><div>${esc(p.waybill)}<br><small>${esc(p.rName)} · ${p.dest}</small></div><div class="row"><button class="btn s" data-nf="${p.id}">${p.notified?"Resend WhatsApp":"WhatsApp receiver"}</button>${balOf(p)>0?`<button class="btn s g" data-pay="${p.id}">Record payment (${fmt(balOf(p))})</button>`:""}<button class="btn s o" data-dl="${p.id}">Delivered</button></div></div>`).join("")+`</div>`:""}
+$("#notify").onclick=e=>{const d=e.target.dataset,p=parcels.find(x=>x.id===(d.nf||d.dl||d.pay));if(!p)return;
+  if(d.pay)openPay(p.id);
   if(d.nf){const due=p.pay==="Paid"?"":` Amount due on collection: ${fmt(p.charge)}.`;
     const text=`H&H Haulage Courier: your parcel ${p.waybill} from ${p.origin} has arrived in ${p.dest}. Please collect it at our ${p.dest} office.${due}\nTrack: ${TRACK_URL}?w=${p.waybill}`;
     p.notified=true;save("courier_parcels",p);window.open(`https://wa.me/${waPhone(p.rPhone)}?text=${encodeURIComponent(text)}`,"_blank")}
-  if(d.dl)setStatus(p,"Delivered",p.dest)};
+  if(d.dl&&okToDeliver(p))setStatus(p,"Delivered",p.dest)};
 
 /* ---- scan waybill QR to update ---- */
 let stream=null,scanTimer=null,lastCode="",lastAt=0;
@@ -371,7 +433,7 @@ function onScan(code){
     if(!t){toast("Choose a planned truck first");return}
     if(p.origin!==t.from||p.dest!==t.to){log(`${esc(p.waybill)} is ${p.origin} → ${p.dest}, not this truck's route`);return}
     p.truckId=t.id;setStatus(p,"Loaded",t.from)}
-  else setStatus(p,a,p.dest);
+  else{if(a==="Delivered"&&!okToDeliver(p))return;setStatus(p,a,p.dest)}
   log(`✔ ${esc(p.waybill)} → ${a} (${esc(p.rName)})`)}
 
 /* ---- track ---- */
@@ -381,13 +443,13 @@ $("#tk").oninput=()=>{const v=$("#tk").value.trim().toLowerCase(),p=v&&parcels.f
 
 /* ---- reports ---- */
 function renderSum(){
-  const paid=parcels.filter(p=>p.pay==="Paid").reduce((a,p)=>a+p.charge,0),pod=parcels.filter(p=>p.pay!=="Paid"&&p.status!=="Delivered").reduce((a,p)=>a+p.charge,0);
+  const paid=parcels.reduce((a,p)=>a+paidOf(p),0),pod=parcels.reduce((a,p)=>a+balOf(p),0);
   const rows=HUBS.map(h=>{const o=parcels.filter(p=>p.origin===h);return `<tr><td>${h}</td><td>${o.length}</td><td>${o.reduce((a,p)=>a+p.kg,0).toFixed(1)} kg</td><td>${fmt(o.reduce((a,p)=>a+p.charge,0))}</td></tr>`}).join("");
   $("#sum").innerHTML=`<table><tr><th>Booked from</th><th>Parcels</th><th>Weight</th><th>Charges</th></tr>${rows}</table>
-  <p>Paid at booking: <b>${fmt(paid)}</b> · Still to collect on delivery: <b>${fmt(pod)}</b></p>`}
-$("#csv").onclick=()=>{const h=["waybill","date","from","to","sender","sender_phone","receiver","receiver_phone","contents","pieces","kg","charge","payment","status"];
+  <p>Collected so far: <b>${fmt(paid)}</b> · Outstanding: <b>${fmt(pod)}</b></p>`}
+$("#csv").onclick=()=>{const h=["waybill","date","from","to","sender","sender_phone","receiver","receiver_phone","contents","pieces","kg","charge","paid","balance","payment","status"];
   const c=v=>`"${String(v).replace(/"/g,'""')}"`;
-  const out=[h.join(",")].concat(parcels.map(p=>[p.waybill,p.created,p.origin,p.dest,p.sName,p.sPhone,p.rName,p.rPhone,p.desc,p.pcs,p.kg,p.charge,p.pay,p.status].map(c).join(","))).join("\n");
+  const out=[h.join(",")].concat(parcels.map(p=>[p.waybill,p.created,p.origin,p.dest,p.sName,p.sPhone,p.rName,p.rPhone,p.desc,p.pcs,p.kg,p.charge,paidOf(p),balOf(p),p.pay,p.status].map(c).join(","))).join("\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out],{type:"text/csv"}));a.download="hh-courier-parcels.csv";a.click()};
 </script>
 </body>
