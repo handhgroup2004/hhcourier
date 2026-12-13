@@ -96,7 +96,10 @@ body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.o
       <label>Receiver name<input id="rn" required></label>
       <label>Receiver phone<input id="rp" type="tel" required></label>
       <label>Pieces<input id="pc" type="number" min="1" value="1" required></label>
+      <label>Type<select id="ty"><option>Parcel</option><option>Envelope</option></select></label>
       <label>Weight (kg)<input id="kg" type="number" min="0.1" step="0.1" required></label>
+      <label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="dl" style="width:auto"> Delicate (+30%)</label>
+      <label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="ov" style="width:auto"> Oversize / bulky</label>
       <label>Payment<select id="pay"><option>Paid</option><option>Pay on delivery</option></select></label>
       <label id="pmw">Payment method<select id="pm"><option>Cash</option><option>Airtel Money</option><option>TNM Mpamba</option><option>Bank transfer</option></select></label>
       <label>Charge (MWK)<input id="ch" type="number" min="0" required></label>
@@ -163,7 +166,7 @@ body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.o
   <div class="card"><h2>Rates (MWK per kg)</h2>
     <div class="grid" id="rates"></div>
     <label style="margin-top:10px;max-width:240px">Minimum charge<input id="minch" type="number" min="0"></label>
-    <p style="color:var(--mute);font-size:13px">Rates are set per device. Change them to your real tariff.</p></div>
+    <p style="color:var(--mute);font-size:13px">Limbe ↔ Lilongwe: envelope MWK 2,500; parcel MWK 3,500 up to 5 kg, then MWK 700 per extra kg; delicate +30%; oversize or 50 kg and above MWK 75,000. Change these in the TARIFF line in the code.<br>Other routes: the rates above apply per kg. Rates are set per device. Change them to your real tariff.</p></div>
   <button class="btn" id="csv">Download parcels as CSV</button>
 </section>
 </main>
@@ -193,7 +196,9 @@ let isAdmin=false, myBranch=null;
 const HUBS = ["Mzuzu","Lilongwe","Limbe"], CODE = {Mzuzu:"MZ",Lilongwe:"LL",Limbe:"LB"};
 const STATUS = ["Received","Loaded","In transit","Arrived","Delivered"];
 const TRACK_URL = location.origin+location.pathname.replace(/[^/]*$/,"")+"track.html"; // public tracking page (same folder)
-const DEF_RATES = {"Mzuzu-Lilongwe":1500,"Lilongwe-Limbe":1400,"Mzuzu-Limbe":2500};
+const DEF_RATES = {"Mzuzu-Lilongwe":1500,"Mzuzu-Limbe":2500};
+// Limbe <-> Lilongwe tariff (MWK)
+const TARIFF = {envelope:2500, perKg:700, minKg:5, minCharge:3500, heavyKg:50, heavyFlat:75000, delicate:0.30};
 /* ================================================== */
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -276,9 +281,21 @@ $("#tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;$$("#tabs button"
 /* ---- charges ---- */
 function rateFor(a,b){const k=[a,b].sort((x,y)=>HUBS.indexOf(x)-HUBS.indexOf(y));
   const key=Object.keys(DEF_RATES).find(r=>r===k.join("-")||r===k.reverse().join("-"));return key?(rates[key]??DEF_RATES[key]):0}
+function isLL(o,d){return (o==="Limbe"&&d==="Lilongwe")||(o==="Lilongwe"&&d==="Limbe")}
+function priceFor(o,d,kg,type,delicate,over){
+  if(o===d)return 0;
+  if(!isLL(o,d))return Math.max(minCh,kg*rateFor(o,d));
+  const T=TARIFF;if(type==="Envelope")return T.envelope;
+  const w=Math.ceil(kg);let base;
+  if(over||w>=T.heavyKg)base=T.heavyFlat;
+  else base=w<=T.minKg?T.minCharge:T.minCharge+(w-T.minKg)*T.perKg;
+  return Math.round(delicate?base*(1+T.delicate):base)}
+function flags(p){const f=[];if(p.type==="Envelope")f.push("Envelope");if(p.delicate)f.push("DELICATE");if(p.oversize)f.push("Oversize");return f.length?" – "+f.join(", "):""}
 function estimate(){const o=$("#o").value,d=$("#d").value,kg=+$("#kg").value||0;
-  const c=o===d?0:Math.max(minCh,kg*rateFor(o,d));$("#est").textContent=fmt(c);return c}
-["#o","#d","#kg"].forEach(s=>$(s).oninput=()=>{const c=estimate();$("#ch").value=Math.round(c)});
+  const c=priceFor(o,d,kg,$("#ty").value,$("#dl").checked,$("#ov").checked);$("#est").textContent=fmt(c);return c}
+["#o","#d","#kg","#ty","#dl","#ov"].forEach(s=>{$(s).oninput=$(s).onchange=()=>{
+  if(s==="#ty"&&$("#ty").value==="Envelope"&&!$("#kg").value)$("#kg").value=0.1;
+  const c=estimate();$("#ch").value=Math.round(c)}});
 $("#rates").oninput=e=>{rates[e.target.dataset.r]=+e.target.value;localStorage.setItem("hh_rates",JSON.stringify(rates));estimate()};
 $("#minch").oninput=e=>{minCh=+e.target.value;localStorage.setItem("hh_min",minCh);estimate()};
 
@@ -293,7 +310,7 @@ $("#bf").onsubmit=e=>{e.preventDefault();
   const now=new Date().toISOString(),id="p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
   const p={id,waybill:`HH-${CODE[o]}-${now.slice(2,10).replace(/-/g,"")}-${id.slice(-4).toUpperCase()}`,origin:o,dest:d,
     sName:$("#sn").value.trim(),sPhone:$("#sp").value.trim(),rName:$("#rn").value.trim(),rPhone:$("#rp").value.trim(),
-    desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,charge:+$("#ch").value,pay:$("#pay").value,
+    desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,type:$("#ty").value,delicate:$("#dl").checked,oversize:$("#ov").checked,charge:+$("#ch").value,pay:$("#pay").value,
     photo,status:"Received",truckId:"",history:[{s:"Received",t:now,at:o}],created:now};
   p.payments=p.pay==="Paid"&&p.charge>0?[{amt:p.charge,method:$("#pm").value,ref:"",t:now,at:o}]:[];
   const tr=trucks.filter(x=>x.status==="Planned"&&x.from===o&&x.to===d).sort((a,b)=>a.date.localeCompare(b.date))[0];
@@ -315,7 +332,7 @@ function renderParcels(){
   const q=$("#q").value.toLowerCase(),fs=$("#fs").value,fb=$("#fb").value;
   const L=parcels.filter(p=>(!fs||p.status===fs)&&(!fb||p.origin===fb||p.dest===fb)&&(!q||[p.waybill,p.sName,p.rName,p.sPhone,p.rPhone].join(" ").toLowerCase().includes(q))).sort((a,b)=>b.created.localeCompare(a.created));
   $("#plist").innerHTML=L.length?L.map(p=>`<div class="card"><div class="p"><div><h3>${esc(p.waybill)}</h3>
-    <small>${p.origin} → ${p.dest} · ${p.pcs} pc · ${p.kg} kg · ${esc(p.rName)} ${esc(p.rPhone)}</small>
+    <small>${p.origin} → ${p.dest} · ${p.pcs} pc · ${p.kg} kg${flags(p)} · ${esc(p.rName)} ${esc(p.rPhone)}</small>
     <div>${esc(p.desc)}</div>${p.photo?`<img class="ph" src="${p.photo}" alt="Parcel photo">`:""}</div>
     <div style="text-align:right"><span class="tag ${p.status.split(" ")[0]}">${p.status}</span>
     <div class="charge">${fmt(p.charge)}</div>${balOf(p)>0?`<span class="tag unpaid ptag">Balance ${fmt(balOf(p))}</span>`:`<span class="tag ptag">Paid</span>`}</div></div>
@@ -355,7 +372,7 @@ function printWB(p){
   <tr><td>Route</td><td>${p.origin} → ${p.dest}</td></tr>
   <tr><td>Sender</td><td>${esc(p.sName)} · ${esc(p.sPhone)}</td></tr>
   <tr><td>Receiver</td><td>${esc(p.rName)} · ${esc(p.rPhone)}</td></tr>
-  <tr><td>Contents</td><td>${esc(p.desc)} (${p.pcs} pc, ${p.kg} kg)</td></tr>
+  <tr><td>Contents</td><td>${esc(p.desc)} (${p.pcs} pc, ${p.kg} kg)${flags(p)}</td></tr>
   <tr><td>Charge</td><td>${fmt(p.charge)} – ${p.pay}</td></tr></table>
   <p style="margin-top:40px">Sender signature: ____________________ &nbsp; Receiver signature: ____________________</p>`;
   setTimeout(()=>window.print(),150)}
@@ -371,7 +388,7 @@ async function makeWBImage(p){
   if(lg)x.drawImage(lg,pad,8,Math.round(70*lg.width/lg.height),70);
   x.fillStyle="#0f4c4a";x.fillRect(0,84,W,6);x.textAlign="right";x.font="700 30px 'Barlow Condensed',Arial,sans-serif";x.fillText("COURIER DEPT",W-pad,58);x.textAlign="left";
   x.fillStyle="#14211f";x.font="700 30px Arial";x.fillText(p.waybill,pad,134);
-  const rows=[["Route",`${p.origin} → ${p.dest}`],["Sender",`${p.sName} ${p.sPhone}`],["Receiver",`${p.rName} ${p.rPhone}`],["Contents",`${p.desc} (${p.pcs} pc, ${p.kg} kg)`],["Charge",`${fmt(p.charge)} – ${p.pay}`],["Date",new Date(p.created).toLocaleString()]];
+  const rows=[["Route",`${p.origin} → ${p.dest}`],["Sender",`${p.sName} ${p.sPhone}`],["Receiver",`${p.rName} ${p.rPhone}`],["Contents",`${p.desc} (${p.pcs} pc, ${p.kg} kg)${flags(p)}`],["Charge",`${fmt(p.charge)} – ${p.pay}`],["Date",new Date(p.created).toLocaleString()]];
   x.font="20px Arial";rows.forEach((r,i)=>{const y=180+i*38;x.fillStyle="#5d6e6a";x.fillText(r[0],pad,y);x.fillStyle="#14211f";x.fillText(r[1].slice(0,60),pad+120,y)});
   if(ph)x.drawImage(ph,pad,410,pw,phh);
   return new Promise(r=>c.toBlob(r,"image/jpeg",.85));
