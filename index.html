@@ -53,7 +53,7 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 #toast.on{opacity:1}
 dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340px;width:92%}dialog::backdrop{background:rgba(0,0,0,.4)}
 .big{font:700 26px 'Barlow Condensed';color:var(--teal)}
-body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.ops .ptag,body.ops #sumcard,body.ops #csv{display:none!important}
+body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.ops .ptag,body.ops #sumcard,body.ops #csv{display:none!important}
 #wb{display:none}
 @media print{body>*:not(#wb){display:none!important}#wb{display:block;padding:18px;color:#000;font-family:Barlow,Arial,sans-serif}
 #wb h1{font-size:30px}#wb table td{border:1px solid #000}}
@@ -167,6 +167,10 @@ body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.o
     <div class="grid" id="rates"></div>
     <label style="margin-top:10px;max-width:240px">Minimum charge<input id="minch" type="number" min="0"></label>
     <p style="color:var(--mute);font-size:13px">Limbe ↔ Lilongwe: envelope MWK 2,500; parcel MWK 3,500 up to 5 kg, then MWK 700 per extra kg; delicate +30%; oversize or 50 kg and above MWK 75,000. Change these in the TARIFF line in the code.<br>Other routes: the rates above apply per kg. Rates are set per device. Change them to your real tariff.</p></div>
+  <div class="card" id="bkcard"><h2>Backup</h2>
+    <p style="color:var(--mute);font-size:13px;margin-top:0">Saves every parcel, truck and payment in one file. Download one regularly and keep it somewhere safe, such as Google Drive.</p>
+    <div class="row"><button class="btn" id="bkdl" type="button">Download backup</button>
+    <label class="btn g" style="margin:0">Restore from backup<input id="bkup" type="file" accept=".json,application/json" class="hide"></label></div></div>
   <button class="btn" id="csv">Download parcels as CSV</button>
 </section>
 </main>
@@ -421,6 +425,20 @@ $("#tlist").onclick=e=>{const d=e.target.dataset,t=trucks.find(x=>x.id===(d.ld||
   if(d.ld){parcels.filter(p=>p.status==="Received"&&p.origin===t.from&&p.dest===t.to).forEach(p=>{p.truckId=t.id;setStatus(p,"Loaded",t.from)});toast("Parcels loaded")}
   if(d.dp){const n=parcels.filter(p=>p.truckId===t.id);if(!n.length){toast("Load parcels first");return}n.forEach(p=>setStatus(p,"In transit",t.from));t.status="Departed";save("courier_trucks",t)}
   if(d.ar){parcels.filter(p=>p.truckId===t.id&&p.status==="In transit").forEach(p=>setStatus(p,"Arrived",t.to));t.status="Arrived";save("courier_trucks",t)}};
+
+/* ---- admin: backup and restore ---- */
+$("#bkdl").onclick=()=>{if(!isAdmin)return;
+  const data={app:"hh-courier",version:1,saved:new Date().toISOString(),parcels,trucks};
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+  a.download="hh-courier-backup-"+new Date().toISOString().slice(0,10)+".json";a.click();toast("Backup downloaded")};
+$("#bkup").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f||!isAdmin)return;
+  let d;try{d=JSON.parse(await f.text())}catch(x){toast("Not a valid backup file");return}
+  if(d.app!=="hh-courier"||!Array.isArray(d.parcels)){toast("Not a courier backup file");return}
+  const pIds=new Set(parcels.map(p=>p.id)),tIds=new Set(trucks.map(t=>t.id));
+  const np=d.parcels.filter(p=>p&&p.id&&p.waybill&&!pIds.has(p.id)),nt=(d.trucks||[]).filter(t=>t&&t.id&&!tIds.has(t.id));
+  if(!np.length&&!nt.length){toast("Nothing missing – everything already exists");return}
+  if(!confirm(`Restore ${np.length} missing parcel(s) and ${nt.length} truck(s)? Existing records are not changed.`))return;
+  np.forEach(p=>save("courier_parcels",p));nt.forEach(t=>save("courier_trucks",t));toast("Restored")};
 
 /* ---- admin: delete parcel ---- */
 function delParcel(id){const p=parcels.find(x=>x.id===id);if(!p||!isAdmin)return;
