@@ -53,7 +53,7 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 #toast.on{opacity:1}
 dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340px;width:92%}dialog::backdrop{background:rgba(0,0,0,.4)}
 .big{font:700 26px 'Barlow Condensed';color:var(--teal)}
-body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.ops .ptag,body.ops #sumcard,body.ops #csv,body.ops #pricing,body.ops #boxstock{display:none!important}
+body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.ops .ptag,body.ops #sumcard,body.ops #csv,body.ops #boxstock{display:none!important}
 #wb{display:none}
 @media print{body>*:not(#wb){display:none!important}#wb{display:block;padding:18px;color:#000;font-family:Barlow,Arial,sans-serif}
 #wb h1{font-size:30px}#wb table td{border:1px solid #000}}
@@ -97,14 +97,17 @@ body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body
       <label>Receiver phone<input id="rp" type="tel" required></label>
       <label>Pieces<input id="pc" type="number" min="1" value="1" required></label>
       <label class="hide">Type<select id="ty"><option>Parcel</option><option>Envelope</option></select></label>
-      <label>Item type<select id="cat" required></select></label>
-      <label id="mtw">Charge by<select id="mt"></select></label>
-      <label id="szw">Box size<select id="sz"></select></label>
-      <label id="dmw">Size in cm (optional, for bulky items)<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px"><input id="L" type="number" min="0" placeholder="Length"><input id="W" type="number" min="0" placeholder="Width"><input id="H" type="number" min="0" placeholder="Height"></div></label>
+      <label>Item type<select id="cat" required><option value="">Choose item type…</option><option>Perfumes</option><option>Clothing items</option><option>Spare parts</option><option>Food items</option><option>Envelopes or documents</option><option>Furniture</option><option>Paints</option><option>Stationery</option><option>Beverages</option><option>Glassware</option><option>Houseware</option><option>Bulk items</option><option>Other (not listed)</option></select></label>
       <label>Branded carton (sold at depot)<select id="bx"></select></label>
       <label id="bqw" class="hide">Number of cartons<input id="bq" type="number" min="1" value="1"></label>
       <label>Weight (kg)<input id="kg" type="number" min="0.1" step="0.1" required></label>
-      <label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="dl" style="width:auto"> Delicate / fragile (handling fee)</label>
+      <label>Charge by<select id="cm"><option value="std">Standard / type the charge</option><option value="wt">By weight (rate per kg)</option><option value="vol">By volume / size (rate per kg)</option></select></label>
+      <div id="volbox" class="hide">
+        <label id="dmw">Size in cm<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px"><input id="L" type="number" min="0" placeholder="Length"><input id="W" type="number" min="0" placeholder="Width"><input id="H" type="number" min="0" placeholder="Height"></div></label>
+        <label>Rate per kg (MWK)<input id="rt" value="700" type="number" min="0" step="any" inputmode="decimal"></label>
+        <small id="vinfo" style="color:var(--mute)"></small>
+      </div>
+      <label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="dl" style="width:auto"> Delicate / fragile</label>
       <label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="ov" style="width:auto"> Oversize / bulky</label>
       <label>Payment<select id="pay"><option>Paid</option><option>Pay on delivery</option></select></label>
       <label id="pmw">Payment method<select id="pm"><option>Cash</option><option>Airtel Money</option><option>TNM Mpamba</option><option>Bank transfer</option></select></label>
@@ -169,7 +172,6 @@ body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body
 
 <section id="reports">
   <div class="card" id="sumcard"><h2>Summary</h2><div id="sum"></div></div>
-  <div class="card" id="pricing"><h2>Pricelist (admin only)</h2><div id="pricingEd"></div></div>
   <div class="card" id="boxstock"><h2>Carton stock (admin only)</h2><div id="boxstockEd"></div></div>
   <div class="card" id="bkcard"><h2>Backup</h2>
     <p style="color:var(--mute);font-size:13px;margin-top:0">Saves every parcel, truck and payment in one file. Download one regularly and keep it somewhere safe, such as Google Drive.</p>
@@ -266,9 +268,9 @@ function initSync(){
       local.forEach(p=>{P.doc(p.id).set(p).catch(()=>{});C("courier_track").doc(p.waybill).set(pub(p)).catch(()=>{})});
       if(isAdmin)parcels.forEach(p=>C("courier_track").doc(p.waybill).set(pub(p)).catch(()=>{}))});
     watch(tq,()=>trucks,v=>trucks=v,local=>local.forEach(t=>T.doc(t.id).set(t).catch(()=>{})));
-    const onS=d=>{if(d.exists){const x=d.data();BS[d.id]=[0,1,2,3].map(i=>x["c"+i]||0);localStorage.setItem("hh_boxstock",JSON.stringify(BS));fillBoxes();renderBoxes()}};
+    const onS=d=>{if(d.exists){const x=d.data();BS[d.id]=[0,1,2,3].map(i=>x["c"+i]||0);localStorage.setItem("hh_boxstock",JSON.stringify(BS));fillBoxes();if(!$("#boxstock").contains(document.activeElement))renderBoxes()}};
     if(myBranch)C("courier_boxstock").doc(myBranch).onSnapshot(onS,()=>{});else C("courier_boxstock").onSnapshot(q=>q.forEach(onS),()=>{});
-    C("courier_settings").doc("pricing").onSnapshot(d=>{if(d.exists&&d.data().cats&&d.data().classes){PR=d.data();localStorage.setItem("hh_pricing",JSON.stringify(PR));normPR();fillCats();fillBoxes();estimate();if(!$("#pricing").contains(document.activeElement))renderPricingEd()}},()=>{});
+    C("courier_settings").doc("pricing").onSnapshot(d=>{if(d.exists&&d.data().boxes){PR={boxes:d.data().boxes};normPR();localStorage.setItem("hh_pricing",JSON.stringify(PR));fillBoxes();estimate();if(!$("#boxstock").contains(document.activeElement))renderBoxes()}},()=>{});
   }catch(e){$("#sync").textContent="Offline mode (this device only)"}
 }
 
@@ -282,7 +284,7 @@ function start(){
   if(myBranch)["#branch","#o","#tfm"].forEach(x=>$(x).disabled=true);
   $("#fs").innerHTML+=STATUS.map(s=>`<option>${s}</option>`).join("");
   $("#tdt").value=new Date().toISOString().slice(0,10);
-  fillCats();fillBoxes();renderPricingEd();renderBoxes();
+  fillBoxes();renderBoxes();
   initSync();render();estimate();
 }
 $("#branch").onchange=e=>{localStorage.setItem("hh_branch",e.target.value);$("#o").value=e.target.value;estimate()};
@@ -290,19 +292,11 @@ $("#tabs").onclick=e=>{const t=e.target.dataset.t;if(!t)return;$$("#tabs button"
 
 /* ---- charges ---- */
 function flags(p){const f=[];if(p.type==="Envelope")f.push("Envelope");if(p.delicate)f.push("DELICATE");if(p.oversize)f.push("Oversize");return f.length?" – "+f.join(", "):""}
-/* ---- pricelist (admin edits in Reports; shared through Firestore courier_settings/pricing) ---- */
+/* ---- branded cartons ---- */
 const SIZES=["Small","Medium","Large","Extra large"];
-const DEF_PR={minCharge:3500,fragFee:2000,divisor:5000, // PLACEHOLDER AMOUNTS: admin sets the real prices
-  routes:{"Lilongwe-Limbe":1,"Lilongwe-Mzuzu":2.1,"Limbe-Mzuzu":3.6},
-  classes:{docs:{n:"Documents",methods:["flat"],flat:2500},
-    small:{n:"Small and valuable",methods:["box"],box:[3500,6000,9000,14000]},
-    std:{n:"Standard goods",methods:["box","kg"],box:[3500,6500,10000,16000],kg:700},
-    heavy:{n:"Heavy or liquid",methods:["kg"],kg:900},
-    bulky:{n:"Bulky or fragile",methods:["kg"],kg:1100}},
-  cats:[{n:"Envelopes or documents",c:"docs",f:0},{n:"Perfumes",c:"small",f:1},{n:"Stationery",c:"small",f:0},{n:"Clothing items",c:"std",f:0},{n:"Spare parts",c:"std",f:0},{n:"Food items",c:"std",f:0},{n:"Houseware",c:"std",f:0},{n:"Paints",c:"heavy",f:0},{n:"Beverages",c:"heavy",f:0},{n:"Furniture",c:"bulky",f:0},{n:"Glassware",c:"bulky",f:1},{n:"Bulk items",c:"bulky",f:0}]};
-DEF_PR.boxes={price:[2500,4500,7000,10000],maxKg:[5,10,20,30]}; // PLACEHOLDER carton prices (MWK)
-let PR=load("hh_pricing",null);if(!PR||!PR.cats||!PR.classes)PR=structuredClone(DEF_PR);
-function normPR(){if(!PR.boxes||!PR.boxes.price)PR.boxes=structuredClone(DEF_PR.boxes)}normPR();
+const DEF_BOXES={price:[2500,4500,7000,10000],maxKg:[5,10,20,30]}; // PLACEHOLDER carton prices (MWK)
+let PR=load("hh_pricing",null)||{};
+function normPR(){if(!PR.boxes||!PR.boxes.price)PR.boxes=structuredClone(DEF_BOXES)}normPR();
 let BS=load("hh_boxstock",{});const bsOf=b=>BS[b]||[0,0,0,0];
 function fillBoxes(){const cur=$("#bx").selectedIndex,o=$("#o").value,st=bsOf(o);
   $("#bx").innerHTML=`<option>No carton</option>`+SIZES.map((z,i)=>`<option>${z} (up to ${PR.boxes.maxKg[i]} kg) – ${fmt(PR.boxes.price[i])} · ${st[i]} in stock</option>`).join("");
@@ -310,75 +304,39 @@ function fillBoxes(){const cur=$("#bx").selectedIndex,o=$("#o").value,st=bsOf(o)
 function stockAdd(b,i,q){BS[b]=bsOf(b).slice();BS[b][i]+=q;localStorage.setItem("hh_boxstock",JSON.stringify(BS));fillBoxes();renderBoxes();
   if(db)db.collection("courier_boxstock").doc(b).set({["c"+i]:firebase.firestore.FieldValue.increment(q)},{merge:true}).catch(()=>toast("Stock not synced. Check your connection"))}
 function renderBoxes(){const e=$("#boxstockEd");if(!e)return;
-  e.innerHTML=`<table><tr><th>Branch</th>${SIZES.map(z=>`<th>${z}</th>`).join("")}</tr>${HUBS.map(h=>`<tr><td>${h}</td>${bsOf(h).map(n=>`<td>${n}</td>`).join("")}</tr>`).join("")}</table>
-  <div class="grid" style="margin-top:10px"><label>Branch<select id="bsb">${HUBS.map(h=>`<option>${h}</option>`).join("")}</select></label><label>Size<select id="bss">${SIZES.map((z,i)=>`<option value="${i}">${z}</option>`).join("")}</select></label><label>Quantity (use a minus to remove)<input id="bsq" type="number" step="1"></label></div>
-  <p><button type="button" class="btn o" id="bsadd">Update stock</button></p><p style="color:var(--mute);font-size:13px">Stock goes down automatically when a branch sells cartons at booking. Use this to add new deliveries or correct a count.</p>`}
-function boxNote(p){return p.boxQty?` (incl. ${p.boxQty} × ${p.boxSize} carton)`:""}
-const METHOD_NAME={flat:"Flat price",box:"Box size",kg:"Weight (kg)"};
-function fillCats(){const v=$("#cat").value;
-  $("#cat").innerHTML=PR.cats.map((c,i)=>`<option value="${i}">${esc(c.n)}</option>`).join("")+`<option value="other">Other (not listed)</option>`;
-  if([...$("#cat").options].some(o=>o.value===v))$("#cat").value=v;
-  $("#sz").innerHTML=SIZES.map((z,i)=>`<option value="${i}">${z}</option>`).join("");syncCat(false)}
-function syncCat(resetFlag){
-  const i=$("#cat").selectedIndex,cat=PR.cats[i],cl=cat&&PR.classes[cat.c],ms=cl?cl.methods:[],cur=$("#mt").value;
-  $("#mt").innerHTML=ms.map(m=>`<option value="${m}">${METHOD_NAME[m]}</option>`).join("");
-  if(ms.includes(cur))$("#mt").value=cur;
-  $("#mtw").classList.toggle("hide",ms.length<2);
-  $("#szw").classList.toggle("hide",$("#mt").value!=="box");$("#dmw").classList.toggle("hide",$("#mt").value!=="kg");
-  $("#ty").value=cl&&cat.c==="docs"?"Envelope":"Parcel";
-  if(resetFlag)$("#dl").checked=!!(cat&&cat.f)}
-function quoteFor(o,d,kg,i,method,size,L,W,H,frag){
-  const cat=PR.cats[i],cl=cat&&PR.classes[cat.c];if(o===d||!cl)return 0;
-  const mult=PR.routes[[o,d].sort().join("-")]??1;let t;
-  if(method==="flat")t=(cl.flat||0)*mult;
-  else{let base;if(method==="box")base=(cl.box||[])[size]||0;
-    else{const w=Math.max(kg,(L*W*H)/(PR.divisor||5000));base=w*(cl.kg||0)}
-    t=Math.max(base*mult,PR.minCharge)}
-  if(frag)t+=PR.fragFee;return Math.round(t)}
-function boxAmt(){const i=$("#bx").selectedIndex;return i>0?PR.boxes.price[i-1]*(+$("#bq").value||1):0}
-function showTotal(del){const b=boxAmt();$("#est").textContent=fmt((del||0)+b);$("#estd").textContent=b?`Delivery ${fmt(del||0)} + cartons ${fmt(b)}`:""}
-function estimate(){const o=$("#o").value,d=$("#d").value,i=$("#cat").selectedIndex;
-  if(i>=PR.cats.length){showTotal(+$("#ch").value||0);return null}
-  const c=quoteFor(o,d,+$("#kg").value||0,i,$("#mt").value||"flat",+$("#sz").value||0,+$("#L").value||0,+$("#W").value||0,+$("#H").value||0,$("#dl").checked);
-  showTotal(c);return c}
-$("#ch").oninput=()=>showTotal(+$("#ch").value||0);
-["#o","#d","#cat","#mt","#sz","#kg","#L","#W","#H","#dl","#ov","#bx","#bq"].forEach(x=>{$(x).oninput=$(x).onchange=()=>{
-  if(x==="#o"||x==="#bx")fillBoxes();
-  if(x==="#cat"||x==="#mt")syncCat(x==="#cat");
-  if($("#ty").value==="Envelope"&&!$("#kg").value)$("#kg").value=0.1;
-  const c=estimate();if(c!==null)$("#ch").value=Math.round(c);else if(x==="#cat"){$("#ch").value="";$("#ch").focus()}}});
-
-$("#boxstock").onclick=e=>{if(!isAdmin||e.target.id!=="bsadd")return;const q=parseInt($("#bsq").value,10);
-  if(!q){toast("Enter a quantity");return}stockAdd($("#bsb").value,+$("#bss").value,q);$("#bsq").value="";toast("Stock updated")};
-/* ---- pricelist editor (admin only) ---- */
-function renderPricingEd(){const e=$("#pricingEd");if(!e)return;
   const n=(v,a)=>`<input type="number" min="0" step="any" value="${v}" ${a}>`;
-  let h=`<div class="grid"><label>Minimum charge${n(PR.minCharge,'data-g="minCharge"')}</label><label>Delicate / fragile fee${n(PR.fragFee,'data-g="fragFee"')}</label><label>Volume divisor (cm³ per kg)${n(PR.divisor,'data-g="divisor"')}</label></div>`;
-  h+=`<h3 style="margin:14px 0 6px">Routes (price multiplier)</h3><div class="grid">`+Object.entries(PR.routes).map(([k,v])=>`<label>${esc(k.replace("-"," ↔ "))}${n(v,`data-rt="${esc(k)}"`)}</label>`).join("")+`</div>`;
-  h+=`<h3 style="margin:14px 0 6px">Rate classes</h3>`+Object.entries(PR.classes).map(([k,c])=>{let f=`<div class="card" style="padding:10px"><b>${esc(c.n)}</b><div class="grid">`;
-    if(c.methods.includes("flat"))f+=`<label>Flat price${n(c.flat,`data-c="${k}" data-k="flat"`)}</label>`;
-    if(c.methods.includes("box"))f+=SIZES.map((z,i)=>`<label>${z} box${n(c.box[i],`data-c="${k}" data-k="box" data-i="${i}"`)}</label>`).join("");
-    if(c.methods.includes("kg"))f+=`<label>Price per kg${n(c.kg,`data-c="${k}" data-k="kg"`)}</label>`;
-    return f+`</div></div>`}).join("");
-  const opts=k=>Object.entries(PR.classes).map(([id,c])=>`<option value="${id}"${id===k?" selected":""}>${esc(c.n)}</option>`).join("");
-  h+=`<h3 style="margin:14px 0 6px">Branded cartons (price and maximum weight)</h3><div class="grid">`+SIZES.map((z,i)=>`<label>${z} price${n(PR.boxes.price[i],`data-bp="${i}"`)}</label><label>${z} max kg${n(PR.boxes.maxKg[i],`data-bk="${i}"`)}</label>`).join("")+`</div>`;
-  h+=`<h3 style="margin:14px 0 6px">Item types</h3>`+PR.cats.map((c,i)=>`<div class="card" style="padding:10px"><div class="grid"><label>Name<input data-t="${i}" data-k="n" value="${esc(c.n)}"></label><label>Rate class<select data-t="${i}" data-k="c">${opts(c.c)}</select></label></div><div style="display:flex;gap:12px;align-items:center;margin-top:8px"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0" data-t="${i}" data-k="f"${c.f?" checked":""}> Delicate by default</label><button type="button" class="btn s g" data-delt="${i}">Delete</button></div></div>`).join("");
-  h+=`<div class="row" style="margin-top:10px"><button type="button" class="btn g" data-addt="1">Add item type</button><button type="button" class="btn o" data-savep="1">Save pricelist</button></div><p style="color:var(--mute);font-size:13px">"Other (not listed)" is always available to every user: they type the charge for that parcel. Prices are shared with all branches after you save.</p>`;
-  e.innerHTML=h}
-function readPricingEd(){if(!isAdmin)return false;
-  $$("#pricingEd [data-g]").forEach(x=>PR[x.dataset.g]=+x.value||0);
-  $$("#pricingEd [data-bp]").forEach(x=>PR.boxes.price[+x.dataset.bp]=+x.value||0);
-  $$("#pricingEd [data-bk]").forEach(x=>PR.boxes.maxKg[+x.dataset.bk]=+x.value||0);
-  $$("#pricingEd [data-rt]").forEach(x=>PR.routes[x.dataset.rt]=+x.value||1);
-  $$("#pricingEd [data-c]").forEach(x=>{const c=PR.classes[x.dataset.c],v=+x.value||0;x.dataset.i!==undefined?c.box[+x.dataset.i]=v:c[x.dataset.k]=v});
-  $$("#pricingEd [data-t]").forEach(x=>{const c=PR.cats[+x.dataset.t];c[x.dataset.k]=x.dataset.k==="f"?(x.checked?1:0):x.value});
-  PR.cats=PR.cats.filter(c=>c.n.trim());return true}
-$("#pricing").onclick=e=>{if(!isAdmin)return;const d=e.target.dataset;
-  if(d.delt!==undefined){readPricingEd();PR.cats.splice(+d.delt,1);renderPricingEd()}
-  if(d.addt){readPricingEd();PR.cats.push({n:"New item type",c:"std",f:0});renderPricingEd()}
-  if(d.savep&&readPricingEd()){localStorage.setItem("hh_pricing",JSON.stringify(PR));
-    if(db)db.collection("courier_settings").doc("pricing").set(PR).then(()=>toast("Pricelist saved")).catch(()=>toast("Saved on this device only. Check your connection"));else toast("Pricelist saved on this device");
-    fillCats();fillBoxes();estimate();renderPricingEd()}};
+  e.innerHTML=`<table><tr><th>Branch</th>${SIZES.map(z=>`<th>${z}</th>`).join("")}</tr>${HUBS.map(h=>`<tr><td>${h}</td>${bsOf(h).map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</table>
+  <div class="grid" style="margin-top:10px"><label>Branch<select id="bsb">${HUBS.map(h=>`<option>${h}</option>`).join("")}</select></label><label>Size<select id="bss">${SIZES.map((z,i)=>`<option value="${i}">${z}</option>`).join("")}</select></label><label>Quantity (use a minus to remove)<input id="bsq" type="number" step="1"></label></div>
+  <p><button type="button" class="btn o" id="bsadd">Update stock</button></p>
+  <h3 style="margin:14px 0 6px">Carton prices and maximum weight</h3><div class="grid">${SIZES.map((z,i)=>`<label>${z} price${n(PR.boxes.price[i],`data-bp="${i}"`)}</label><label>${z} max kg${n(PR.boxes.maxKg[i],`data-bk="${i}"`)}</label>`).join("")}</div>
+  <p><button type="button" class="btn o" id="bpsave">Save carton prices</button></p>
+  <p style="color:var(--mute);font-size:13px">Stock goes down automatically when a branch sells cartons at booking.</p>`}
+function boxNote(p){return p.boxQty?` (incl. ${p.boxQty} × ${p.boxSize} carton)`:""}
+function boxAmt(){const i=$("#bx").selectedIndex;return i>0?PR.boxes.price[i-1]*(+$("#bq").value||1):0}
+function volKg(){return ((+$("#L").value||0)*(+$("#W").value||0)*(+$("#H").value||0))/5000}
+function syncCm(){const m=$("#cm").value;$("#volbox").classList.toggle("hide",m==="std");$("#dmw").classList.toggle("hide",m!=="vol")}
+function autoCharge(){const ch=$("#ch"),kg=+$("#kg").value||0,m=$("#cm").value,r=+$("#rt").value||0;let v=0;
+  const ll=[$("#o").value,$("#d").value].sort().join("-")==="Lilongwe-Limbe";
+  if(m==="wt")v=kg*r;else if(m==="vol")v=volKg()*r;
+  else v=(ll&&kg>0&&kg<=5)?4000:0; // standard: K4,000 base for Limbe-Lilongwe up to 5 kg, otherwise staff type the charge
+  if(m!=="std"&&v>0&&ll)v=Math.max(v,4000); // K4,000 minimum on Limbe-Lilongwe
+  $("#vinfo").textContent=m==="vol"?`Size weight: ${volKg().toFixed(1)} kg (L × W × H ÷ 5,000)`:"";
+  if(v>0&&(ch.value===""||ch.dataset.auto==="1")){ch.value=Math.round(v);ch.dataset.auto="1"}
+  else if(v<=0&&ch.dataset.auto==="1"){ch.value="";ch.dataset.auto="0"}}
+function syncType(){const doc=$("#cat").value==="Envelopes or documents";$("#ty").value=doc?"Envelope":"Parcel";if(doc&&!$("#kg").value)$("#kg").value=0.1}
+function estimate(){autoCharge();const del=+$("#ch").value||0,b=boxAmt();$("#est").textContent=fmt(del+b);$("#estd").textContent=b?`Delivery ${fmt(del)} + cartons ${fmt(b)}`:""}
+["#cat","#o","#d","#kg","#dl","#ov","#bx","#bq","#ch","#cm","#rt","#L","#W","#H"].forEach(x=>{$(x).oninput=$(x).onchange=()=>{
+  if(x==="#cm"){syncCm();$("#ch").dataset.auto==="1"&&($("#ch").value="")}
+  if(x==="#o"||x==="#bx")fillBoxes();
+  if(x==="#cat")syncType();
+  if(x==="#ch")$("#ch").dataset.auto="0";
+  estimate()}});
+$("#boxstock").onclick=e=>{if(!isAdmin)return;const id=e.target.id;
+  if(id==="bsadd"){const q=parseInt($("#bsq").value,10);if(!q){toast("Enter a quantity");return}stockAdd($("#bsb").value,+$("#bss").value,q);$("#bsq").value="";toast("Stock updated")}
+  if(id==="bpsave"){$$("#boxstockEd [data-bp]").forEach(x=>PR.boxes.price[+x.dataset.bp]=+x.value||0);$$("#boxstockEd [data-bk]").forEach(x=>PR.boxes.maxKg[+x.dataset.bk]=+x.value||0);
+    localStorage.setItem("hh_pricing",JSON.stringify(PR));
+    if(db)db.collection("courier_settings").doc("pricing").set({boxes:PR.boxes}).then(()=>toast("Carton prices saved")).catch(()=>toast("Saved on this device only. Check your connection"));else toast("Carton prices saved on this device");
+    fillBoxes();estimate()}};
 
 /* ---- photo (compressed) ---- */
 $("#ph").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();
@@ -393,13 +351,13 @@ $("#bf").onsubmit=e=>{e.preventDefault();
   const now=new Date().toISOString(),id="p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
   const p={id,waybill:`HH-${CODE[o]}-${now.slice(2,10).replace(/-/g,"")}-${id.slice(-4).toUpperCase()}`,origin:o,dest:d,
     sName:$("#sn").value.trim(),sPhone:$("#sp").value.trim(),rName:$("#rn").value.trim(),rPhone:$("#rp").value.trim(),
-    desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,type:$("#ty").value,item:$("#cat").selectedOptions[0].text,delicate:$("#dl").checked,oversize:$("#ov").checked,charge:(+$("#ch").value||0)+boxAmt(),delivery:+$("#ch").value||0,boxSize:bi>=0?SIZES[bi]:"",boxQty:bq,boxAmt:boxAmt(),pay:$("#pay").value,
+    desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,type:$("#ty").value,item:$("#cat").value,chargeBy:$("#cm").value,rate:+$("#rt").value||0,dims:(+$("#L").value&&+$("#W").value&&+$("#H").value)?`${$("#L").value}×${$("#W").value}×${$("#H").value} cm`:"",delicate:$("#dl").checked,oversize:$("#ov").checked,charge:(+$("#ch").value||0)+boxAmt(),delivery:+$("#ch").value||0,boxSize:bi>=0?SIZES[bi]:"",boxQty:bq,boxAmt:boxAmt(),pay:$("#pay").value,
     photo,status:"Received",truckId:"",history:[{s:"Received",t:now,at:o}],created:now};
   p.payments=p.pay==="Paid"&&p.charge>0?[{amt:p.charge,method:$("#pm").value,ref:"",t:now,at:o}]:[];
   const tr=trucks.filter(x=>x.status==="Planned"&&x.from===o&&x.to===d).sort((a,b)=>a.date.localeCompare(b.date))[0];
   if(tr){p.truckId=tr.id;p.status="Loaded";p.history.push({s:"Loaded",t:now,at:o})}
   save("courier_parcels",p);if(bq)stockAdd(o,bi,-bq);e.target.reset();photo="";$("#prev").classList.add("hide");$("#pc").value=1;
-  $("#o").value=$("#branch").value;syncCat(true);fillBoxes();estimate();toast("Parcel booked: "+p.waybill+(tr?" · loaded on "+tr.reg:""));(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
+  $("#o").value=$("#branch").value;syncType();syncCm();fillBoxes();estimate();toast("Parcel booked: "+p.waybill+(tr?" · loaded on "+tr.reg:""));(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
 
 /* ---- parcel list ---- */
 function canAt(h){return !myBranch||myBranch===h}
@@ -416,7 +374,7 @@ function renderParcels(){
   const L=parcels.filter(p=>(!fs||p.status===fs)&&(!fb||p.origin===fb||p.dest===fb)&&(!q||[p.waybill,p.sName,p.rName,p.sPhone,p.rPhone].join(" ").toLowerCase().includes(q))).sort((a,b)=>b.created.localeCompare(a.created));
   $("#plist").innerHTML=L.length?L.map(p=>`<div class="card"><div class="p"><div><h3>${esc(p.waybill)}</h3>
     <small>${p.origin} → ${p.dest} · ${p.pcs} pc · ${p.kg} kg${flags(p)} · ${esc(p.rName)} ${esc(p.rPhone)}</small>
-    <div>${esc(p.desc)}</div>${p.photo?`<img class="ph" src="${p.photo}" alt="Parcel photo">`:""}</div>
+    <div>${p.item?esc(p.item)+": ":""}${esc(p.desc)}</div>${p.photo?`<img class="ph" src="${p.photo}" alt="Parcel photo">`:""}</div>
     <div style="text-align:right"><span class="tag ${p.status.split(" ")[0]}">${p.status}</span>
     <div class="charge">${fmt(p.charge)}</div>${balOf(p)>0?`<span class="tag unpaid ptag">Balance ${fmt(balOf(p))}</span>`:`<span class="tag ptag">Paid</span>`}</div></div>
     <div class="row" style="margin-top:8px"><select style="width:auto" data-st="${p.id}">${STATUS.map(s=>`<option ${s===p.status?"selected":""}>${s}</option>`).join("")}</select>
@@ -455,7 +413,7 @@ function printWB(p){
   <tr><td>Route</td><td>${p.origin} → ${p.dest}</td></tr>
   <tr><td>Sender</td><td>${esc(p.sName)} · ${esc(p.sPhone)}</td></tr>
   <tr><td>Receiver</td><td>${esc(p.rName)} · ${esc(p.rPhone)}</td></tr>
-  <tr><td>Contents</td><td>${esc(p.desc)} (${p.pcs} pc, ${p.kg} kg)${flags(p)}</td></tr>
+  <tr><td>Contents</td><td>${p.item?esc(p.item)+": ":""}${esc(p.desc)} (${p.pcs} pc, ${p.kg} kg)${flags(p)}</td></tr>
   <tr><td>Charge</td><td>${fmt(p.charge)} – ${p.pay}${boxNote(p)}</td></tr></table>
   <p style="margin-top:40px">Sender signature: ____________________ &nbsp; Receiver signature: ____________________</p>`;
   setTimeout(()=>window.print(),150)}
@@ -471,7 +429,7 @@ async function makeWBImage(p){
   if(lg)x.drawImage(lg,pad,8,Math.round(70*lg.width/lg.height),70);
   x.fillStyle="#0f4c4a";x.fillRect(0,84,W,6);x.textAlign="right";x.font="700 30px 'Barlow Condensed',Arial,sans-serif";x.fillText("COURIER DEPT",W-pad,58);x.textAlign="left";
   x.fillStyle="#14211f";x.font="700 30px Arial";x.fillText(p.waybill,pad,134);
-  const rows=[["Route",`${p.origin} → ${p.dest}`],["Sender",`${p.sName} ${p.sPhone}`],["Receiver",`${p.rName} ${p.rPhone}`],["Contents",`${p.desc} (${p.pcs} pc, ${p.kg} kg)${flags(p)}`],["Charge",`${fmt(p.charge)} – ${p.pay}${boxNote(p)}`],["Date",new Date(p.created).toLocaleString()]];
+  const rows=[["Route",`${p.origin} → ${p.dest}`],["Sender",`${p.sName} ${p.sPhone}`],["Receiver",`${p.rName} ${p.rPhone}`],["Contents",`${p.item?p.item+": ":""}${p.desc} (${p.pcs} pc, ${p.kg} kg)${flags(p)}`],["Charge",`${fmt(p.charge)} – ${p.pay}${boxNote(p)}`],["Date",new Date(p.created).toLocaleString()]];
   x.font="20px Arial";rows.forEach((r,i)=>{const y=180+i*38;x.fillStyle="#5d6e6a";x.fillText(r[0],pad,y);x.fillStyle="#14211f";x.fillText(r[1].slice(0,60),pad+120,y)});
   if(ph)x.drawImage(ph,pad,410,pw,phh);
   return new Promise(r=>c.toBlob(r,"image/jpeg",.85));
@@ -618,9 +576,9 @@ function renderSum(){
   const rows=HUBS.map(h=>{const o=parcels.filter(p=>p.origin===h);return `<tr><td>${h}</td><td>${o.length}</td><td>${o.reduce((a,p)=>a+p.kg,0).toFixed(1)} kg</td><td>${fmt(o.reduce((a,p)=>a+p.charge,0))}</td></tr>`}).join("");
   $("#sum").innerHTML=`<table><tr><th>Booked from</th><th>Parcels</th><th>Weight</th><th>Charges</th></tr>${rows}</table>
   <p>Collected so far: <b>${fmt(paid)}</b> · Outstanding: <b>${fmt(pod)}</b></p>`}
-$("#csv").onclick=()=>{const h=["waybill","date","from","to","sender","sender_phone","receiver","receiver_phone","contents","pieces","kg","charge","paid","balance","payment","status"];
+$("#csv").onclick=()=>{const h=["waybill","date","from","to","sender","sender_phone","receiver","receiver_phone","contents","item_type","pieces","kg","charge","paid","balance","payment","status"];
   const c=v=>`"${String(v).replace(/"/g,'""')}"`;
-  const out=[h.join(",")].concat(parcels.map(p=>[p.waybill,p.created,p.origin,p.dest,p.sName,p.sPhone,p.rName,p.rPhone,p.desc,p.pcs,p.kg,p.charge,paidOf(p),balOf(p),p.pay,p.status].map(c).join(","))).join("\n");
+  const out=[h.join(",")].concat(parcels.map(p=>[p.waybill,p.created,p.origin,p.dest,p.sName,p.sPhone,p.rName,p.rPhone,p.desc,p.item||"",p.pcs,p.kg,p.charge,paidOf(p),balOf(p),p.pay,p.status].map(c).join(","))).join("\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out],{type:"text/csv"}));a.download="hh-courier-parcels.csv";a.click()};
 </script>
 </body>
