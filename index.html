@@ -354,10 +354,8 @@ $("#bf").onsubmit=e=>{e.preventDefault();
     desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,type:$("#ty").value,item:$("#cat").value,chargeBy:$("#cm").value,rate:+$("#rt").value||0,dims:(+$("#L").value&&+$("#W").value&&+$("#H").value)?`${$("#L").value}×${$("#W").value}×${$("#H").value} cm`:"",delicate:$("#dl").checked,oversize:$("#ov").checked,charge:(+$("#ch").value||0)+boxAmt(),delivery:+$("#ch").value||0,boxSize:bi>=0?SIZES[bi]:"",boxQty:bq,boxAmt:boxAmt(),pay:$("#pay").value,
     photo,status:"Received",truckId:"",history:[{s:"Received",t:now,at:o}],created:now};
   p.payments=p.pay==="Paid"&&p.charge>0?[{amt:p.charge,method:$("#pm").value,ref:"",t:now,at:o}]:[];
-  const tr=trucks.filter(x=>x.status==="Planned"&&x.from===o&&x.to===d).sort((a,b)=>a.date.localeCompare(b.date))[0];
-  if(tr){p.truckId=tr.id;p.status="Loaded";p.history.push({s:"Loaded",t:now,at:o})}
   save("courier_parcels",p);if(bq)stockAdd(o,bi,-bq);e.target.reset();photo="";$("#prev").classList.add("hide");$("#pc").value=1;
-  $("#o").value=$("#branch").value;syncType();syncCm();fillBoxes();estimate();toast("Parcel booked: "+p.waybill+(tr?" · loaded on "+tr.reg:""));(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
+  $("#o").value=$("#branch").value;syncType();syncCm();fillBoxes();estimate();toast("Parcel booked: "+p.waybill);(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
 
 /* ---- parcel list ---- */
 function canAt(h){return !myBranch||myBranch===h}
