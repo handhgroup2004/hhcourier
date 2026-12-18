@@ -53,7 +53,7 @@ img.ph{max-width:120px;border-radius:4px;border:1px solid var(--line);display:bl
 #toast.on{opacity:1}
 dialog{border:1px solid var(--line);border-radius:6px;padding:18px;max-width:340px;width:92%}dialog::backdrop{background:rgba(0,0,0,.4)}
 .big{font:700 26px 'Barlow Condensed';color:var(--teal)}
-body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay],body.ops .ptag,body.ops #sumcard,body.ops #csv,body.ops #boxstock{display:none!important}
+body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body.ops #pays,body.ops #pmw,body.ops [data-pay]:not(.pod),body.ops .ptag,body.ops #sumcard,body.ops #csv,body.ops #boxstock,body.ops [data-t="clients"],body.ops #clients{display:none!important}
 #wb{display:none}
 @media print{body>*:not(#wb){display:none!important}#wb{display:block;padding:18px;color:#000;font-family:Barlow,Arial,sans-serif}
 #wb h1{font-size:30px}#wb table td{border:1px solid #000}}
@@ -83,7 +83,7 @@ body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body
 <div class="route"><div class="line" id="routeLine"></div></div>
 <nav id="tabs">
   <button data-t="book" class="on">Book parcel</button><button data-t="parcels">Parcels</button>
-  <button data-t="trucks">Trucks</button><button data-t="scan">Scan</button><button data-t="track">Track</button><button data-t="pays">Payments</button><button data-t="reports">Reports</button>
+  <button data-t="trucks">Trucks</button><button data-t="scan">Scan</button><button data-t="track">Track</button><button data-t="pays">Payments</button><button data-t="clients">Clients</button><button data-t="reports">Reports</button>
 </nav>
 <main>
 <section id="book" class="on">
@@ -182,6 +182,15 @@ body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body
 </main>
 </div>
 
+<section id="clients">
+  <div class="card"><label>Search clients<input id="cq" placeholder="Name or phone"></label><div id="clist"></div></div>
+  <div class="card"><h3>Loyalty discounts</h3>
+    <p style="color:var(--mute);font-size:13px;margin-top:0">A client gets the highest discount where they have reached the number of parcels OR the amount paid. You can also set a fixed % for any one client.</p>
+    <div id="tiers"></div></div>
+</section>
+
+<dialog id="cdlg" style="max-width:640px"><div id="cbody"></div><p><button class="btn g" type="button" id="cclose">Close</button></p></dialog>
+
 <dialog id="paydlg"><form id="payf">
   <h3 id="paytitle"></h3>
   <label>Amount (MWK)<input id="pamt" type="number" min="1" step="any" required></label>
@@ -270,6 +279,8 @@ function initSync(){
     watch(tq,()=>trucks,v=>trucks=v,local=>local.forEach(t=>T.doc(t.id).set(t).catch(()=>{})));
     const onS=d=>{if(d.exists){const x=d.data();BS[d.id]=[0,1,2,3].map(i=>x["c"+i]||0);localStorage.setItem("hh_boxstock",JSON.stringify(BS));fillBoxes();if(!$("#boxstock").contains(document.activeElement))renderBoxes()}};
     if(myBranch)C("courier_boxstock").doc(myBranch).onSnapshot(onS,()=>{});else C("courier_boxstock").onSnapshot(q=>q.forEach(onS),()=>{});
+    C("courier_clients").onSnapshot(q=>{q.forEach(d=>{CL[d.id]=d.data()});saveCL();renderClients();estimate()},()=>{});
+    C("courier_settings").doc("loyalty").onSnapshot(d=>{if(d.exists&&Array.isArray(d.data().tiers)){LT={tiers:d.data().tiers};localStorage.setItem("hh_loyalty",JSON.stringify(LT));renderClients()}},()=>{});
     C("courier_settings").doc("pricing").onSnapshot(d=>{if(d.exists&&d.data().boxes){PR={boxes:d.data().boxes};normPR();localStorage.setItem("hh_pricing",JSON.stringify(PR));fillBoxes();estimate();if(!$("#boxstock").contains(document.activeElement))renderBoxes()}},()=>{});
   }catch(e){$("#sync").textContent="Offline mode (this device only)"}
 }
@@ -324,8 +335,11 @@ function autoCharge(){const ch=$("#ch"),kg=+$("#kg").value||0,m=$("#cm").value,r
   if(v>0&&(ch.value===""||ch.dataset.auto==="1")){ch.value=Math.round(v);ch.dataset.auto="1"}
   else if(v<=0&&ch.dataset.auto==="1"){ch.value="";ch.dataset.auto="0"}}
 function syncType(){const doc=$("#cat").value==="Envelopes or documents";$("#ty").value=doc?"Envelope":"Parcel";if(doc&&!$("#kg").value)$("#kg").value=0.1}
-function estimate(){autoCharge();const del=+$("#ch").value||0,b=boxAmt();$("#est").textContent=fmt(del+b);$("#estd").textContent=b?`Delivery ${fmt(del)} + cartons ${fmt(b)}`:""}
-["#cat","#o","#d","#kg","#dl","#ov","#bx","#bq","#ch","#cm","#rt","#L","#W","#H"].forEach(x=>{$(x).oninput=$(x).onchange=()=>{
+function estimate(){autoCharge();const del=+$("#ch").value||0,b=boxAmt(),pc=clientDisc(),da=Math.round(del*pc/100);
+  $("#est").textContent=fmt(del-da+b);
+  const bits=[];if(da)bits.push(`loyalty discount ${pc}%: −${fmt(da)}`);if(b)bits.push(`cartons ${fmt(b)}`);
+  $("#estd").textContent=bits.length?`Delivery ${fmt(del)} · `+bits.join(" · "):""}
+["#sn","#sp","#cat","#o","#d","#kg","#dl","#ov","#bx","#bq","#ch","#cm","#rt","#L","#W","#H"].forEach(x=>{$(x).oninput=$(x).onchange=()=>{
   if(x==="#cm"){syncCm();$("#ch").dataset.auto==="1"&&($("#ch").value="")}
   if(x==="#o"||x==="#bx")fillBoxes();
   if(x==="#cat")syncType();
@@ -343,6 +357,62 @@ $("#ph").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileRea
   r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,700/im.width),c=document.createElement("canvas");c.width=im.width*s;c.height=im.height*s;
     c.getContext("2d").drawImage(im,0,0,c.width,c.height);photo=c.toDataURL("image/jpeg",.6);$("#prev").src=photo;$("#prev").classList.remove("hide")};im.src=r.result};r.readAsDataURL(f)};
 
+/* ---- client database (admin) + loyalty discounts ---- */
+let CL=load("hh_clients",{}),LT=load("hh_loyalty",{tiers:[]});
+const saveCL=()=>localStorage.setItem("hh_clients",JSON.stringify(CL));
+const ssum=(a,f)=>a.reduce((n,x)=>n+f(x),0);
+function clientKey(name,phone){const d=String(phone||"").replace(/\D/g,"").replace(/^265/,"").replace(/^0+/,"");
+  if(d.length>=7)return"p_"+d.slice(-9);
+  const n=String(name||"").toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");return n?"n_"+n:""}
+function pushC(k,patch){saveCL();if(db)db.collection("courier_clients").doc(k).set(patch,{merge:true}).catch(()=>{})}
+function upsertClient(name,phone){const k=clientKey(name,phone);if(!k)return;const now=new Date().toISOString(),ex=CL[k];
+  if(ex){const patch={name:name||ex.name,phone:phone||ex.phone,last:now};Object.assign(ex,patch);pushC(k,patch)}
+  else{CL[k]={name,phone,pct:0,auto:true,created:now,last:now};pushC(k,CL[k])}}
+function clientDisc(){const k=clientKey($("#sn").value,$("#sp").value),c=k&&CL[k];return c&&c.pct>0?c.pct:0}
+const discOf=del=>Math.round(del*clientDisc()/100);
+function tierPct(n,amt){return (LT.tiers||[]).reduce((m,t)=>((t.parcels>0&&n>=t.parcels)||(t.amount>0&&amt>=t.amount))?Math.max(m,+t.pct||0):m,0)}
+function clientGroups(){const g={};parcels.forEach(p=>{const k=clientKey(p.sName,p.sPhone);if(k)(g[k]=g[k]||[]).push(p)});return g}
+function syncClients(){if(!isAdmin)return; // adds clients from past bookings and keeps tier-based discounts up to date
+  Object.entries(clientGroups()).forEach(([k,L])=>{let c=CL[k];
+    if(!c){c=CL[k]={name:L[0].sName,phone:L[0].sPhone,pct:0,auto:true,created:L.reduce((a,p)=>p.created<a?p.created:a,L[0].created),last:L.reduce((a,p)=>p.created>a?p.created:a,L[0].created)};pushC(k,c)}
+    if(c.auto!==false){const pc=tierPct(L.length,ssum(L,paidOf));if(pc!==(c.pct||0)){c.pct=pc;pushC(k,{pct:pc})}}})}
+const mLabel=m=>new Date(m+"-01T00:00:00").toLocaleString("en-GB",{month:"short",year:"numeric"});
+function renderClients(){if(!isAdmin||!$("#clist"))return;
+  const g=clientGroups(),q=$("#cq").value.trim().toLowerCase();
+  const L=Object.entries(CL).filter(([k,c])=>!q||(c.name+" "+c.phone).toLowerCase().includes(q)).sort((a,b)=>(b[1].last||"").localeCompare(a[1].last||""));
+  $("#clist").innerHTML=L.length?`<table>${L.map(([k,c])=>{const P=g[k]||[];return`<tr data-c="${k}" style="cursor:pointer"><td><b>${esc(c.name)}</b><br><small>${esc(c.phone||"")}</small></td><td>${P.length} parcel${P.length===1?"":"s"}<br><small>${fmt(ssum(P,p=>p.charge))}</small></td><td>${c.pct>0?`<span class="tag">${c.pct}% off</span>`:""}</td></tr>`}).join("")}</table>`:`<div class="empty">No clients yet. They are added automatically when a parcel is booked.</div>`;
+  const T=LT.tiers||[];
+  $("#tiers").innerHTML=T.map((t,i)=>`<div class="grid" style="grid-template-columns:repeat(3,1fr) auto;align-items:end;margin-bottom:6px"><label>Parcels<input type="number" min="0" data-ti="${i}" data-k="parcels" value="${t.parcels||0}"></label><label>Paid (MWK)<input type="number" min="0" data-ti="${i}" data-k="amount" value="${t.amount||0}"></label><label>Discount %<input type="number" min="0" max="100" step="any" data-ti="${i}" data-k="pct" value="${t.pct||0}"></label><button type="button" class="btn s g" data-tdel="${i}">Delete</button></div>`).join("")
+   +`<div class="row"><button type="button" class="btn g" id="tadd">Add level</button><button type="button" class="btn o" id="tsave">Save levels</button></div>`}
+function openClient(k){const c=CL[k];if(!c)return;const L=(clientGroups()[k]||[]).sort((a,b)=>b.created.localeCompare(a.created));
+  const ch=ssum(L,p=>p.charge),paid=ssum(L,paidOf),disc=ssum(L,p=>p.discAmt||0),sug=tierPct(L.length,paid),mo={};
+  L.forEach(p=>{const m=p.created.slice(0,7),x=mo[m]=mo[m]||{n:0,ch:0,d:0};x.n++;x.ch+=p.charge;x.d+=p.discAmt||0});
+  const st=(a,b)=>`<div><small>${a}</small><div class="big">${b}</div></div>`;
+  $("#cdlg").dataset.k=k;
+  $("#cbody").innerHTML=`<h3>${esc(c.name)}</h3><small>${esc(c.phone||"No phone")}</small>
+  <div class="grid" style="margin:12px 0">${st("Parcels moved",L.length)}${st("Total charged",fmt(ch))}${st("Paid",fmt(paid))}${st("Outstanding",fmt(ch-paid))}${st("Discounts given",fmt(disc))}${st("Average per parcel",L.length?fmt(ch/L.length):"–")}</div>
+  <small>${L.length?`First booking ${new Date(L[L.length-1].created).toLocaleDateString()} · Last booking ${new Date(L[0].created).toLocaleDateString()}`:"No parcels yet"}</small>
+  <h3 style="margin-top:14px">Discount</h3>
+  <div class="grid"><label>How the discount is set<select id="cmode"><option value="auto"${c.auto!==false?" selected":""}>Follow loyalty levels (now ${sug}%)</option><option value="fixed"${c.auto===false?" selected":""}>Fixed % for this client</option></select></label><label>Fixed discount %<input id="cpct" type="number" min="0" max="100" step="any" value="${c.auto===false?c.pct||0:""}"></label></div>
+  <p><button type="button" class="btn o" id="csave">Save discount</button> <small id="cdisc">Current discount: ${c.pct||0}%</small></p>
+  <h3>Parcels by month</h3><table><tr><th>Month</th><th>Parcels</th><th>Charged</th><th>Discount</th></tr>${Object.keys(mo).sort().reverse().map(m=>`<tr><td>${mLabel(m)}</td><td>${mo[m].n}</td><td>${fmt(mo[m].ch)}</td><td>${fmt(mo[m].d)}</td></tr>`).join("")||`<tr><td colspan="4">None</td></tr>`}</table>
+  <h3>All parcels</h3><div style="overflow-x:auto"><table>${L.map(p=>`<tr><td>${esc(p.waybill)}<br><small>${new Date(p.created).toLocaleDateString()} · ${esc(p.item||p.desc)}</small></td><td>${p.origin} → ${p.dest}<br><small>${p.status}</small></td><td>${fmt(p.charge)}${p.discAmt>0?`<br><small>−${fmt(p.discAmt)} (${p.discPct}%)</small>`:""}</td></tr>`).join("")}</table></div>`;
+  $("#cdlg").showModal()}
+$("#cq").oninput=renderClients;
+$("#clist").onclick=e=>{const r=e.target.closest("[data-c]");if(r)openClient(r.dataset.c)};
+$("#cclose").onclick=()=>$("#cdlg").close();
+$("#cdlg").onclick=e=>{if(e.target.id!=="csave"||!isAdmin)return;const k=$("#cdlg").dataset.k,c=CL[k];if(!c)return;
+  const fixed=$("#cmode").value==="fixed",L=clientGroups()[k]||[];
+  c.auto=!fixed;c.pct=fixed?Math.min(100,Math.max(0,+$("#cpct").value||0)):tierPct(L.length,ssum(L,paidOf));
+  pushC(k,{auto:c.auto,pct:c.pct});$("#cdisc").textContent="Current discount: "+c.pct+"%";renderClients();toast("Discount saved")};
+$("#tiers").oninput=e=>{const d=e.target.dataset;if(d.ti===undefined)return;LT.tiers[+d.ti][d.k]=+e.target.value||0};
+$("#tiers").onclick=e=>{if(!isAdmin)return;const d=e.target.dataset;
+  if(d.tdel!==undefined){LT.tiers.splice(+d.tdel,1);renderClients()}
+  if(e.target.id==="tadd"){LT.tiers.push({parcels:0,amount:0,pct:0});renderClients()}
+  if(e.target.id==="tsave"){LT.tiers=LT.tiers.filter(t=>(t.parcels>0||t.amount>0)&&t.pct>0);localStorage.setItem("hh_loyalty",JSON.stringify(LT));
+    if(db)db.collection("courier_settings").doc("loyalty").set({tiers:LT.tiers}).then(()=>toast("Loyalty levels saved")).catch(()=>toast("Saved on this device only"));else toast("Loyalty levels saved on this device");
+    syncClients();renderClients()}};
+
 /* ---- book parcel ---- */
 $("#bf").onsubmit=e=>{e.preventDefault();
   const o=$("#o").value,d=$("#d").value;if(o===d){toast("Choose two different towns");return}
@@ -351,17 +421,17 @@ $("#bf").onsubmit=e=>{e.preventDefault();
   const now=new Date().toISOString(),id="p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
   const p={id,waybill:`HH-${CODE[o]}-${now.slice(2,10).replace(/-/g,"")}-${id.slice(-4).toUpperCase()}`,origin:o,dest:d,
     sName:$("#sn").value.trim(),sPhone:$("#sp").value.trim(),rName:$("#rn").value.trim(),rPhone:$("#rp").value.trim(),
-    desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,type:$("#ty").value,item:$("#cat").value,chargeBy:$("#cm").value,rate:+$("#rt").value||0,dims:(+$("#L").value&&+$("#W").value&&+$("#H").value)?`${$("#L").value}×${$("#W").value}×${$("#H").value} cm`:"",delicate:$("#dl").checked,oversize:$("#ov").checked,charge:(+$("#ch").value||0)+boxAmt(),delivery:+$("#ch").value||0,boxSize:bi>=0?SIZES[bi]:"",boxQty:bq,boxAmt:boxAmt(),pay:$("#pay").value,
+    desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,type:$("#ty").value,item:$("#cat").value,chargeBy:$("#cm").value,rate:+$("#rt").value||0,dims:(+$("#L").value&&+$("#W").value&&+$("#H").value)?`${$("#L").value}×${$("#W").value}×${$("#H").value} cm`:"",delicate:$("#dl").checked,oversize:$("#ov").checked,charge:(+$("#ch").value||0)-discOf(+$("#ch").value||0)+boxAmt(),delivery:+$("#ch").value||0,discPct:clientDisc(),discAmt:discOf(+$("#ch").value||0),boxSize:bi>=0?SIZES[bi]:"",boxQty:bq,boxAmt:boxAmt(),pay:$("#pay").value,
     photo,status:"Received",truckId:"",history:[{s:"Received",t:now,at:o}],created:now};
   p.payments=p.pay==="Paid"&&p.charge>0?[{amt:p.charge,method:$("#pm").value,ref:"",t:now,at:o}]:[];
-  save("courier_parcels",p);if(bq)stockAdd(o,bi,-bq);e.target.reset();photo="";$("#prev").classList.add("hide");$("#pc").value=1;
+  save("courier_parcels",p);upsertClient(p.sName,p.sPhone);if(bq)stockAdd(o,bi,-bq);e.target.reset();photo="";$("#prev").classList.add("hide");$("#pc").value=1;
   $("#o").value=$("#branch").value;syncType();syncCm();fillBoxes();estimate();toast("Parcel booked: "+p.waybill);(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
 
 /* ---- parcel list ---- */
 function canAt(h){return !myBranch||myBranch===h}
 function canSet(p,s){return canAt((s==="Arrived"||s==="Delivered")?p.dest:p.origin)}
 function setStatus(p,s,at){if(!canSet(p,s)){toast("Only the "+((s==="Arrived"||s==="Delivered")?p.dest:p.origin)+" branch can set "+s);render();return}p.status=s;p.history.push({s,t:new Date().toISOString(),at:at||""});save("courier_parcels",p)}
-function render(){renderRoute();renderParcels();renderTrucks();renderSum();renderNotify();renderScanTrucks();renderPays()}
+function render(){renderRoute();renderParcels();renderTrucks();renderSum();renderNotify();renderScanTrucks();renderPays();syncClients();renderClients()}
 function renderRoute(){
   const at=h=>parcels.filter(p=>(["Received","Loaded"].includes(p.status)&&p.origin===h)||(["Arrived"].includes(p.status)&&p.dest===h)).length;
   const mv=(a,b)=>parcels.filter(p=>p.status==="In transit"&&[p.origin,p.dest].sort().join()===[a,b].sort().join()).length;
@@ -374,9 +444,9 @@ function renderParcels(){
     <small>${p.origin} → ${p.dest} · ${p.pcs} pc · ${p.kg} kg${flags(p)} · ${esc(p.rName)} ${esc(p.rPhone)}</small>
     <div>${p.item?esc(p.item)+": ":""}${esc(p.desc)}</div>${p.photo?`<img class="ph" src="${p.photo}" alt="Parcel photo">`:""}</div>
     <div style="text-align:right"><span class="tag ${p.status.split(" ")[0]}">${p.status}</span>
-    <div class="charge">${fmt(p.charge)}</div>${balOf(p)>0?`<span class="tag unpaid ptag">Balance ${fmt(balOf(p))}</span>`:`<span class="tag ptag">Paid</span>`}</div></div>
+    <div class="charge">${fmt(p.charge)}</div>${balOf(p)>0?`<span class="tag unpaid ptag">Balance ${fmt(balOf(p))}</span>`:`<span class="tag ptag">Paid</span>`}${myBranch&&canCollect(p)&&balOf(p)>0?`<br><span class="tag unpaid">Collect ${fmt(balOf(p))}</span>`:""}</div></div>
     <div class="row" style="margin-top:8px"><select style="width:auto" data-st="${p.id}">${STATUS.map(s=>`<option ${s===p.status?"selected":""}>${s}</option>`).join("")}</select>
-    ${balOf(p)>0?`<button class="btn s o" data-pay="${p.id}">Record payment</button>`:""}
+    ${balOf(p)>0?`<button class="btn s o${canCollect(p)?" pod":""}" data-pay="${p.id}">Record payment</button>`:""}
     <button class="btn s g" data-pr="${p.id}">Print waybill</button>
     <button class="btn s" style="background:var(--bad);color:#fff" data-del="${p.id}">Delete</button>
     <button class="btn s" data-wr="${p.id}">WhatsApp receiver</button><button class="btn s" data-ws="${p.id}">WhatsApp sender</button></div></div>`).join(""):`<div class="empty">No parcels yet. Book the first one in the Book parcel tab.</div>`;
@@ -412,7 +482,7 @@ function printWB(p){
   <tr><td>Sender</td><td>${esc(p.sName)} · ${esc(p.sPhone)}</td></tr>
   <tr><td>Receiver</td><td>${esc(p.rName)} · ${esc(p.rPhone)}</td></tr>
   <tr><td>Contents</td><td>${p.item?esc(p.item)+": ":""}${esc(p.desc)} (${p.pcs} pc, ${p.kg} kg)${flags(p)}</td></tr>
-  <tr><td>Charge</td><td>${fmt(p.charge)} – ${p.pay}${boxNote(p)}</td></tr></table>
+  ${p.discAmt>0?`<tr><td>Loyalty discount</td><td>${p.discPct}% (−${fmt(p.discAmt)})</td></tr>`:""}<tr><td>Charge</td><td>${fmt(p.charge)} – ${p.pay}${boxNote(p)}</td></tr></table>
   <p style="margin-top:40px">Sender signature: ____________________ &nbsp; Receiver signature: ____________________</p>`;
   setTimeout(()=>window.print(),150)}
 
@@ -427,7 +497,7 @@ async function makeWBImage(p){
   if(lg)x.drawImage(lg,pad,8,Math.round(70*lg.width/lg.height),70);
   x.fillStyle="#0f4c4a";x.fillRect(0,84,W,6);x.textAlign="right";x.font="700 30px 'Barlow Condensed',Arial,sans-serif";x.fillText("COURIER DEPT",W-pad,58);x.textAlign="left";
   x.fillStyle="#14211f";x.font="700 30px Arial";x.fillText(p.waybill,pad,134);
-  const rows=[["Route",`${p.origin} → ${p.dest}`],["Sender",`${p.sName} ${p.sPhone}`],["Receiver",`${p.rName} ${p.rPhone}`],["Contents",`${p.item?p.item+": ":""}${p.desc} (${p.pcs} pc, ${p.kg} kg)${flags(p)}`],["Charge",`${fmt(p.charge)} – ${p.pay}${boxNote(p)}`],["Date",new Date(p.created).toLocaleString()]];
+  const rows=[["Route",`${p.origin} → ${p.dest}`],["Sender",`${p.sName} ${p.sPhone}`],["Receiver",`${p.rName} ${p.rPhone}`],["Contents",`${p.item?p.item+": ":""}${p.desc} (${p.pcs} pc, ${p.kg} kg)${flags(p)}`],...(p.discAmt>0?[["Discount",`${p.discPct}% loyalty (−${fmt(p.discAmt)})`]]:[]),["Charge",`${fmt(p.charge)} – ${p.pay}${boxNote(p)}`],["Date",new Date(p.created).toLocaleString()]];
   x.font="20px Arial";rows.forEach((r,i)=>{const y=180+i*38;x.fillStyle="#5d6e6a";x.fillText(r[0],pad,y);x.fillStyle="#14211f";x.fillText(r[1].slice(0,60),pad+120,y)});
   if(ph)x.drawImage(ph,pad,410,pw,phh);
   return new Promise(r=>c.toBlob(r,"image/jpeg",.85));
@@ -435,7 +505,7 @@ async function makeWBImage(p){
 function waPhone(v){let n=String(v).replace(/\D/g,"");if(n.startsWith("0"))n="265"+n.slice(1);else if(!n.startsWith("265")&&n.length<=9)n="265"+n;return n}
 async function shareWA(p,who){
   const blob=await makeWBImage(p),file=new File([blob],p.waybill+".jpg",{type:"image/jpeg"});
-  const text=`H&H Haulage Courier – Waybill ${p.waybill}\n${p.origin} → ${p.dest}\nReceiver: ${p.rName}\nCharge: ${fmt(p.charge)}${boxNote(p)} (${p.pay})\nTrack your parcel: ${TRACK_URL}?w=${p.waybill}\nOr quote the waybill number to our staff.`;
+  const text=`H&H Haulage Courier – Waybill ${p.waybill}\n${p.origin} → ${p.dest}\nReceiver: ${p.rName}\n${p.discAmt>0?`Loyalty discount (${p.discPct}%): −${fmt(p.discAmt)}\n`:""}Charge: ${fmt(p.charge)}${boxNote(p)} (${p.pay})\nTrack your parcel: ${TRACK_URL}?w=${p.waybill}\nOr quote the waybill number to our staff.`;
   try{
     if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text,title:p.waybill});return}
   }catch(err){if(err.name==="AbortError")return}
@@ -486,9 +556,11 @@ function delParcel(id){const p=parcels.find(x=>x.id===id);if(!p||!isAdmin)return
 function payList(p){return Array.isArray(p.payments)?p.payments:(p.pay==="Paid"?[{amt:p.charge,method:"Earlier booking",ref:"",t:p.created,at:p.origin}]:[])}
 function paidOf(p){return payList(p).reduce((a,x)=>a+x.amt,0)}
 function balOf(p){return Math.max(0,p.charge-paidOf(p))}
+// Branch staff can take payment only for Pay on delivery parcels addressed to their branch; admin can always record payments
+function canCollect(p){return !myBranch||(p.pay==="Pay on delivery"&&p.dest===myBranch)}
 function okToDeliver(p){return balOf(p)<=0||confirm(document.body.classList.contains("ops")?`${p.waybill} has an unpaid balance. Mark delivered anyway?`:`${p.waybill} still has ${fmt(balOf(p))} unpaid. Mark delivered anyway?`)}
 let payId="";
-function openPay(id){const p=parcels.find(x=>x.id===id);if(!p)return;payId=id;
+function openPay(id){const p=parcels.find(x=>x.id===id);if(!p||!canCollect(p))return;payId=id;
   $("#paytitle").textContent="Payment – "+p.waybill+" (balance "+fmt(balOf(p))+")";
   $("#pamt").value=balOf(p);$("#pmeth").value=load("hh_pm","Cash");$("#pref").value="";$("#paydlg").showModal()}
 $("#paycancel").onclick=()=>$("#paydlg").close();
@@ -497,7 +569,7 @@ $("#payf").onsubmit=e=>{e.preventDefault();const p=parcels.find(x=>x.id===payId)
   if(!(amt>0)){toast("Enter an amount");return}
   if(amt>balOf(p)){toast("More than the balance of "+fmt(balOf(p)));return}
   if(!Array.isArray(p.payments))p.payments=payList(p).slice();
-  p.payments.push({amt,method:$("#pmeth").value,ref:$("#pref").value.trim(),t:new Date().toISOString(),at:$("#branch").value});
+  p.payments.push({amt,method:$("#pmeth").value,ref:$("#pref").value.trim(),t:new Date().toISOString(),at:myBranch||$("#branch").value});
   localStorage.setItem("hh_pm",$("#pmeth").value);
   if(balOf(p)<=0)p.pay="Paid";
   save("courier_parcels",p);$("#paydlg").close();toast("Payment saved: "+fmt(amt))};
