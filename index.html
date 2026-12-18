@@ -93,6 +93,7 @@ body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body
       <label>To<select id="d"></select></label>
       <label>Sender name<input id="sn" required></label>
       <label>Sender phone<input id="sp" type="tel" required></label>
+      <div id="csug" class="hide" style="border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:6px"></div>
       <label>Receiver name<input id="rn" required></label>
       <label>Receiver phone<input id="rp" type="tel" required></label>
       <label>Pieces<input id="pc" type="number" min="1" value="1" required></label>
@@ -179,15 +180,16 @@ body.ops #bkcard,body.ops #fbw,body.ops [data-del],body.ops [data-t="pays"],body
     <label class="btn g" style="margin:0">Restore from backup<input id="bkup" type="file" accept=".json,application/json" class="hide"></label></div></div>
   <button class="btn" id="csv">Download parcels as CSV</button>
 </section>
-</main>
-</div>
-
 <section id="clients">
   <div class="card"><label>Search clients<input id="cq" placeholder="Name or phone"></label><div id="clist"></div></div>
   <div class="card"><h3>Loyalty discounts</h3>
     <p style="color:var(--mute);font-size:13px;margin-top:0">A client gets the highest discount where they have reached the number of parcels OR the amount paid. You can also set a fixed % for any one client.</p>
     <div id="tiers"></div></div>
 </section>
+</main>
+</div>
+
+
 
 <dialog id="cdlg" style="max-width:640px"><div id="cbody"></div><p><button class="btn g" type="button" id="cclose">Close</button></p></dialog>
 
@@ -413,6 +415,13 @@ $("#tiers").onclick=e=>{if(!isAdmin)return;const d=e.target.dataset;
     if(db)db.collection("courier_settings").doc("loyalty").set({tiers:LT.tiers}).then(()=>toast("Loyalty levels saved")).catch(()=>toast("Saved on this device only"));else toast("Loyalty levels saved on this device");
     syncClients();renderClients()}};
 
+function suggestClients(){const n=$("#sn").value.trim().toLowerCase(),pq=$("#sp").value.replace(/\D/g,""),box=$("#csug");let L=[];
+  if(n.length>=2||pq.length>=3)L=Object.entries(CL).filter(([k,c])=>(n.length>=2&&(c.name||"").toLowerCase().includes(n))||(pq.length>=3&&String(c.phone||"").replace(/\D/g,"").includes(pq))).sort((a,b)=>(b[1].last||"").localeCompare(a[1].last||"")).slice(0,6);
+  box.innerHTML=L.map(([k,c])=>`<div data-sug="${k}" style="padding:10px;border-bottom:1px solid var(--line);cursor:pointer"><b>${esc(c.name)}</b> · ${esc(c.phone||"")}${c.pct>0?` <span class="tag">${c.pct}% off</span>`:""}</div>`).join("");
+  box.classList.toggle("hide",!L.length)}
+$("#sn").addEventListener("input",suggestClients);$("#sp").addEventListener("input",suggestClients);
+$("#csug").onclick=e=>{const r=e.target.closest("[data-sug]");if(!r)return;const c=CL[r.dataset.sug];if(!c)return;
+  $("#sn").value=c.name||"";$("#sp").value=c.phone||"";$("#csug").classList.add("hide");estimate()};
 /* ---- book parcel ---- */
 $("#bf").onsubmit=e=>{e.preventDefault();
   const o=$("#o").value,d=$("#d").value;if(o===d){toast("Choose two different towns");return}
@@ -424,7 +433,7 @@ $("#bf").onsubmit=e=>{e.preventDefault();
     desc:$("#ds").value.trim(),pcs:+$("#pc").value,kg:+$("#kg").value,type:$("#ty").value,item:$("#cat").value,chargeBy:$("#cm").value,rate:+$("#rt").value||0,dims:(+$("#L").value&&+$("#W").value&&+$("#H").value)?`${$("#L").value}×${$("#W").value}×${$("#H").value} cm`:"",delicate:$("#dl").checked,oversize:$("#ov").checked,charge:(+$("#ch").value||0)-discOf(+$("#ch").value||0)+boxAmt(),delivery:+$("#ch").value||0,discPct:clientDisc(),discAmt:discOf(+$("#ch").value||0),boxSize:bi>=0?SIZES[bi]:"",boxQty:bq,boxAmt:boxAmt(),pay:$("#pay").value,
     photo,status:"Received",truckId:"",history:[{s:"Received",t:now,at:o}],created:now};
   p.payments=p.pay==="Paid"&&p.charge>0?[{amt:p.charge,method:$("#pm").value,ref:"",t:now,at:o}]:[];
-  save("courier_parcels",p);upsertClient(p.sName,p.sPhone);if(bq)stockAdd(o,bi,-bq);e.target.reset();photo="";$("#prev").classList.add("hide");$("#pc").value=1;
+  save("courier_parcels",p);upsertClient(p.sName,p.sPhone);if(bq)stockAdd(o,bi,-bq);e.target.reset();suggestClients();photo="";$("#prev").classList.add("hide");$("#pc").value=1;
   $("#o").value=$("#branch").value;syncType();syncCm();fillBoxes();estimate();toast("Parcel booked: "+p.waybill);(e.submitter&&e.submitter.dataset.wa)?shareWA(p,"r"):printWB(p)};
 
 /* ---- parcel list ---- */
